@@ -1,0 +1,54 @@
+# ===== Large data directories (NEVER commit — link to Kaggle/source instead) =====
+VIDEO/
+dataset/
+clahe_experiment/
+kaggle_upload/
+baseline_results/
+runs/
+
+# ===== Trained model weights (too large / regenerable) =====
+model/
+*.pt
+*.pth
+*.onnx
+
+# ===== Generated outputs / heatmaps / frame dumps =====
+gradcam_output/
+attention_output/
+video35_check/
+video35_track_check/
+*.mp4
+*.avi
+
+# ===== Large sanity-check images (keep small final figures only) =====
+sanity_*.png
+class_check.png
+
+# ===== Datasets / sequence JSONs (large; describe in README instead) =====
+*.json
+!package.json
+legacy/datasets/
+
+# ===== Credentials / secrets — CRITICAL =====
+kaggle.json
+*.env
+.env
+secrets/
+*_token*
+*.key
+
+# ===== Python clutter =====
+__pycache__/
+*.pyc
+*.pyo
+.ipynb_checkpoints/
+venv/
+myenv/
+.venv/
+env/
+
+# ===== OS / editor =====
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
