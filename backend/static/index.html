@@ -217,6 +217,26 @@
     }
     .error-banner.show { display: block; }
 
+    .warning-banner {
+      display: none;
+      margin-top: 18px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: rgba(251, 191, 36, 0.12);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #fde68a;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .warning-banner.show { display: block; }
+
+    .meta-line {
+      margin-top: 14px;
+      font-size: 13px;
+      color: var(--text-dim);
+      line-height: 1.45;
+    }
+
     /* ---- Results ---- */
     #results { display: none; margin-top: 32px; }
     #results.show { display: block; animation: fadeUp 0.4s ease; }
@@ -381,6 +401,7 @@
       </div>
 
       <div class="error-banner" id="error-banner"></div>
+      <div class="warning-banner" id="warning-banner"></div>
     </div>
 
     <div id="results">
@@ -396,6 +417,7 @@
             <span class="value" id="conf-value">—</span>
           </div>
           <div class="conf-bar"><div class="fill" id="conf-fill"></div></div>
+          <div class="meta-line" id="meta-line"></div>
         </div>
 
         <div class="panel card heatmap-card">
@@ -456,8 +478,9 @@
     const analyzeBtn  = document.getElementById('analyze-btn');
     const resetBtn    = document.getElementById('reset-btn');
     const statusEl    = document.getElementById('status');
-    const errorBanner = document.getElementById('error-banner');
-    const resultsEl   = document.getElementById('results');
+    const errorBanner   = document.getElementById('error-banner');
+    const warningBanner = document.getElementById('warning-banner');
+    const resultsEl     = document.getElementById('results');
 
     let selectedFile = null;
 
@@ -492,12 +515,14 @@
       resetBtn.style.display = 'none';
       resultsEl.classList.remove('show');
       hideError();
+      hideWarning();
     });
 
     // --- Analyze ---
     analyzeBtn.addEventListener('click', async () => {
       if (!selectedFile) return;
       hideError();
+      hideWarning();
       resultsEl.classList.remove('show');
       setLoading(true);
 
@@ -532,6 +557,13 @@
     function hideError() {
       errorBanner.classList.remove('show');
     }
+    function showWarning(msg) {
+      warningBanner.textContent = msg;
+      warningBanner.classList.add('show');
+    }
+    function hideWarning() {
+      warningBanner.classList.remove('show');
+    }
 
     // --- Render ---
     function renderResults(data) {
@@ -553,6 +585,23 @@
       const fill = document.getElementById('conf-fill');
       fill.style.background = color;
       requestAnimationFrame(() => { fill.style.width = pct + '%'; });
+
+      // Meta: margin + tracks analyzed
+      const margin = typeof data.confidence_margin === 'number' ? data.confidence_margin : null;
+      const tracks = typeof data.tracks_analyzed === 'number' ? data.tracks_analyzed : null;
+      let meta = '';
+      if (margin !== null) meta += 'Decision margin: ' + (margin * 100).toFixed(1) + '%';
+      if (tracks !== null) meta += (meta ? ' · ' : '') + tracks + ' coral track(s) analyzed';
+      document.getElementById('meta-line').textContent = meta;
+
+      // Low-confidence advisory
+      if (data.warning) {
+        showWarning(data.warning);
+      } else if (data.low_confidence) {
+        showWarning('Low confidence prediction – additional inspection recommended.');
+      } else {
+        hideWarning();
+      }
 
       // Heatmap
       const img = document.getElementById('heatmap-img');
