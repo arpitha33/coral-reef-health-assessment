@@ -7,6 +7,7 @@ Thin Flask routes only -- all inference logic lives in pipeline.py.
 import logging
 import os
 import tempfile
+from pathlib import Path
 
 import cv2
 from flask import Flask, jsonify, request, send_from_directory
@@ -58,6 +59,20 @@ def _validate_video_file(path):
 
     if fps and fps < 1:
         logger.warning("Video reports very low FPS (%.2f) — results may be unstable.", fps)
+
+
+@app.route("/health")
+def health():
+    """Lightweight readiness check (no model inference)."""
+    repo_root = Path(__file__).resolve().parents[1]
+    models_ok = (
+        (repo_root / "models" / "model" / "best.pt").is_file()
+        and (repo_root / "models" / "lstm_attention_final.pt").is_file()
+    )
+    return jsonify({
+        "status": "ok",
+        "models_present": models_ok,
+    })
 
 
 @app.route("/")
