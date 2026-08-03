@@ -4,18 +4,13 @@ pipeline.py
 Full coral-health inference pipeline: uploaded video -> class + confidence +
 EigenCAM heatmap + attention weights.
 
-Stages:
-  optional CLAHE (off by default — matches lstm_dataset training path) ->
-  YOLOv8s detection -> ByteTrack tracking -> temporal smoothing ->
-  Bi-LSTM + soft attention (sliding-window aggregation) -> EigenCAM + attention (XAI)
-
-Training data (run_tracking_new3.py) used raw frames without CLAHE, sliding windows
-(seq_len=50, stride=10), and YOLO per-frame [one-hot class, confidence] features.
-Inference mirrors that path unless overridden via environment variables.
+Inference strategies are controlled by InferenceConfig (see inference_config.py).
+Run benchmark_inference.py to compare strategies before changing defaults.
 """
 
 import base64
 import logging
+import math
 import os
 from collections import Counter
 from pathlib import Path
@@ -28,6 +23,8 @@ from ultralytics import YOLO
 from pytorch_grad_cam import EigenCAM
 from pytorch_grad_cam.utils.image import show_cam_on_image
 
+from inference_config import InferenceConfig
+
 logger = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -38,29 +35,20 @@ CLASSES = {0: "Healthy", 1: "Bleached", 2: "Dead"}
 NUM_CLASSES = len(CLASSES)
 
 CONF_THRESH = 0.25
-# Per-class confidence floor applied after detection: Healthy gets a lower bar
-# than Bleached/Dead so borderline-confidence Healthy boxes aren't discarded.
 CONF_THRESH_BY_CLASS = {0: 0.18, 1: CONF_THRESH, 2: CONF_THRESH}
 YOLO_CALL_CONF = min(CONF_THRESH_BY_CLASS.values())
 
 MIN_FRAMES = 5
 SEQ_LEN = 50
-STRIDE = 10  # matches run_tracking_new3.py dataset generation
-MIN_CROP_SIDE = 16  # ignore tiny boxes (noise / fragment detections)
-
-# Temporal smoothing: confidence-weighted majority vote over neighboring frames.
+STRIDE = 10
+MIN_CROP_SIDE = 16
 SMOOTH_WINDOW = 5
 
-# Low-confidence advisory thresholds (no model retraining — heuristic on aggregated probs).
 LOW_CONF_THRESHOLD = 0.55
 LOW_MARGIN_THRESHOLD = 0.12
-
 MAX_FRAMES_DEFAULT = 300
 
 DEVICE = torch.device("cpu")
-
-# CLAHE off by default — training sequences were built without CLAHE (run_tracking_new3.py).
-USE_CLAHE = os.environ.get("CORAL_CLAHE", "0").strip().lower() in ("1", "true", "yes")
 DEBUG = os.environ.get("CORAL_DEBUG", "0").strip().lower() in ("1", "true", "yes")
 
 
@@ -69,7 +57,6 @@ def _dbg(msg):
         logger.info("[pipeline-debug] %s", msg)
 
 
-# ── CLAHE preprocessing (clahe_experiment.py::apply_clahe) ──────────────────
 def apply_clahe(img):
     lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
     l, a, b = cv2.split(lab)
@@ -78,7 +65,6 @@ def apply_clahe(img):
     return cv2.cvtColor(cv2.merge([l, a, b]), cv2.COLOR_LAB2BGR)
 
 
-# ── Bi-LSTM + soft additive attention (attention.viz.py) ─────────────────────
 class BiLSTMAttention(nn.Module):
     def __init__(self, n_features=4, hidden_dim=64, attn_dim=32, n_classes=3, dropout=0.3):
         super().__init__()
@@ -123,7 +109,6 @@ def _load_lstm():
     return model
 
 
-# ── EigenCAM wrapper (gradcam_fixed_dead.py) ─────────────────────────────────
 class YOLOWrapper(nn.Module):
     def __init__(self, model):
         super().__init__()
@@ -145,20 +130,13 @@ def _get_eigencam(eigen_cam, crop_rgb):
     return cv2.resize(overlay_640, (w, h))
 
 
-# ── Frame extraction ─────────────────────────────────────────────────────────
-def _extract_frames(video_path, max_frames=MAX_FRAMES_DEFAULT):
+def _extract_frames(video_path, config: InferenceConfig, max_frames=MAX_FRAMES_DEFAULT):
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
         raise ValueError(f"Could not open video: {video_path}")
 
-    reported_count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
-    reported_fps = cap.get(cv2.CAP_PROP_FPS)
-    reported_w = cap.get(cv2.CAP_PROP_FRAME_WIDTH)
-    reported_h = cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
     _dbg(
-        f"_extract_frames: '{video_path}' "
-        f"(frame_count={reported_count}, fps={reported_fps}, "
-        f"size={reported_w}x{reported_h}, max_frames={max_frames}, clahe={USE_CLAHE})"
+        f"_extract_frames: '{video_path}' clahe={config.use_clahe} max_frames={max_frames}"
     )
 
     frames = []
@@ -166,28 +144,38 @@ def _extract_frames(video_path, max_frames=MAX_FRAMES_DEFAULT):
         ok, frame = cap.read()
         if not ok:
             break
-        if USE_CLAHE:
+        if config.use_clahe:
             frame = apply_clahe(frame)
         frames.append(frame)
     cap.release()
 
     if not frames:
         raise ValueError("No frames could be read from the uploaded video.")
-
-    _dbg(f"_extract_frames: decoded {len(frames)} frames (shape={frames[0].shape})")
     return frames
 
 
-# ── Tracking + feature extraction (run_tracking_new3.py) ─────────────────────
-def _track_frames(model, frames):
-    """YOLOv8s + ByteTrack over an in-memory frame list."""
+def _valid_box(x1, y1, x2, y2, w, h):
+    """Reject NaN/inf and degenerate coordinates."""
+    coords = (x1, y1, x2, y2)
+    if any(not math.isfinite(c) for c in coords):
+        return False
+    if x2 <= x1 or y2 <= y1:
+        return False
+    if x1 >= w or y1 >= h:
+        return False
+    return True
+
+
+def _track_frames(model, frames, config: InferenceConfig):
     coral_sequences = {}
-    best_crop_by_track = {}  # coral_id -> (conf, crop_rgb, class_id)
+    # coral_id -> {"best": (conf, crop_rgb, cls_id), "by_class": {cls_id: (conf, crop_rgb)}}
+    best_crop_by_track = {}
 
     frames_with_no_boxes = 0
     frames_with_no_track_id = 0
     filtered_by_class_thresh = 0
     filtered_tiny_crop = 0
+    filtered_invalid_box = 0
 
     for frame_idx, frame in enumerate(frames):
         results = model.track(
@@ -222,7 +210,12 @@ def _track_frames(model, frames):
             x1, y1, x2, y2 = map(int, box)
             x1, y1 = max(0, x1), max(0, y1)
             x2, y2 = min(w, x2), min(h, y2)
-            if (x2 - x1) < MIN_CROP_SIDE or (y2 - y1) < MIN_CROP_SIDE:
+            if not _valid_box(x1, y1, x2, y2, w, h):
+                filtered_invalid_box += 1
+                continue
+            if config.filter_tiny_boxes and (
+                (x2 - x1) < MIN_CROP_SIDE or (y2 - y1) < MIN_CROP_SIDE
+            ):
                 filtered_tiny_crop += 1
                 continue
 
@@ -233,27 +226,33 @@ def _track_frames(model, frames):
                 "conf": round(float(conf), 4),
             })
 
-            prev = best_crop_by_track.get(coral_id)
-            if prev is None or conf > prev[0]:
-                crop = frame[y1:y2, x1:x2]
-                if crop.size > 0:
-                    crop_rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
-                    best_crop_by_track[coral_id] = (float(conf), crop_rgb, cls_id)
+            crop = frame[y1:y2, x1:x2]
+            if crop.size == 0:
+                continue
+            crop_rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
+            fconf = float(conf)
+            entry = best_crop_by_track.setdefault(
+                coral_id, {"best": None, "by_class": {}}
+            )
+            prev_best = entry["best"]
+            if prev_best is None or fconf > prev_best[0]:
+                entry["best"] = (fconf, crop_rgb, cls_id)
+            prev_cls = entry["by_class"].get(cls_id)
+            if prev_cls is None or fconf > prev_cls[0]:
+                entry["by_class"][cls_id] = (fconf, crop_rgb)
 
     valid = {k: v for k, v in coral_sequences.items() if len(v) >= MIN_FRAMES}
 
     _dbg(
-        f"_track_frames: {len(frames)} frames -> "
-        f"{len(valid)} valid tracks (no_boxes={frames_with_no_boxes}, "
-        f"no_id={frames_with_no_track_id}, conf_filtered={filtered_by_class_thresh}, "
-        f"tiny_filtered={filtered_tiny_crop})"
+        f"_track_frames: {len(valid)} valid tracks "
+        f"(no_boxes={frames_with_no_boxes}, no_id={frames_with_no_track_id}, "
+        f"conf_filtered={filtered_by_class_thresh}, tiny={filtered_tiny_crop}, "
+        f"invalid_box={filtered_invalid_box})"
     )
     return valid, best_crop_by_track
 
 
-# ── Temporal smoothing & windowing (matches training layout) ───────────────
 def _smooth_track_frames(frames, window=SMOOTH_WINDOW):
-    """Confidence-weighted majority vote over a local temporal window."""
     if not frames:
         return frames
     half = max(1, window // 2)
@@ -277,7 +276,6 @@ def _smooth_track_frames(frames, window=SMOOTH_WINDOW):
 
 
 def _sliding_windows(frames, seq_len, stride):
-    """Same windowing policy as run_tracking_new3.py::sliding_window_sequences."""
     if len(frames) <= seq_len:
         return [frames]
     windows = []
@@ -290,7 +288,6 @@ def _sliding_windows(frames, seq_len, stride):
 
 
 def _frames_to_feature_window(window_frames):
-    """[Healthy_oh, Bleached_oh, Dead_oh, confidence] padded to SEQ_LEN."""
     features = []
     for fr in window_frames:
         onehot = [0.0, 0.0, 0.0]
@@ -303,10 +300,6 @@ def _frames_to_feature_window(window_frames):
 
 
 def _track_quality_score(frames):
-    """
-    Reliability score: favors longer, higher-confidence, class-consistent tracks.
-    Replaces naive 'longest track wins' which lets unstable long tracks dominate.
-    """
     n = len(frames)
     mean_conf = float(np.mean([f["conf"] for f in frames]))
     cls_counts = Counter(f["class_id"] for f in frames)
@@ -315,13 +308,26 @@ def _track_quality_score(frames):
     return effective_len * mean_conf * majority_frac
 
 
-def _classify_track(lstm_model, track_frames):
-    """
-    Run LSTM on sliding windows (training-matched), aggregate with confidence-weighted voting.
-    Returns pred_idx, confidence, margin, aggregated_probs, attention_weights.
-    """
-    smoothed = _smooth_track_frames(track_frames)
-    windows = _sliding_windows(smoothed, SEQ_LEN, STRIDE)
+def _classify_track_last50(lstm_model, track_frames, use_smoothing: bool):
+    """Baseline main-branch path: optional smooth, then last SEQ_LEN frames only."""
+    frames = _smooth_track_frames(track_frames) if use_smoothing else track_frames
+    features, length = _frames_to_feature_window(frames[-SEQ_LEN:])
+    x = torch.tensor([features], dtype=torch.float32)
+    lengths = torch.tensor([length], dtype=torch.long)
+    with torch.no_grad():
+        logits, attn_weights = lstm_model(x, lengths)
+        probs = torch.softmax(logits, dim=1)[0].cpu().numpy()
+    pred_idx = int(np.argmax(probs))
+    confidence = float(probs[pred_idx])
+    sorted_probs = np.sort(probs)
+    margin = float(sorted_probs[-1] - sorted_probs[-2]) if NUM_CLASSES >= 2 else confidence
+    return pred_idx, confidence, margin, probs, attn_weights[0, :length].tolist()
+
+
+def _classify_track_sliding(lstm_model, track_frames, use_smoothing: bool):
+    """Training-matched sliding windows with confidence-weighted aggregation."""
+    frames = _smooth_track_frames(track_frames) if use_smoothing else track_frames
+    windows = _sliding_windows(frames, SEQ_LEN, STRIDE)
 
     weighted_probs = []
     best_attn = None
@@ -357,29 +363,26 @@ def _classify_track(lstm_model, track_frames):
     confidence = float(agg[pred_idx])
     sorted_probs = np.sort(agg)
     margin = float(sorted_probs[-1] - sorted_probs[-2]) if NUM_CLASSES >= 2 else confidence
-
     return pred_idx, confidence, margin, agg, best_attn or []
 
 
-def _pick_crop_for_track(coral_id, pred_idx, best_crops, track_frames):
-    """EigenCAM crop from the selected track, preferring predicted-class high-conf frame."""
-    entry = best_crops.get(coral_id)
-    if entry is not None:
-        conf, crop_rgb, cls_id = entry
-        if cls_id == pred_idx:
-            return crop_rgb
-        return crop_rgb
+def _classify_track(lstm_model, track_frames, config: InferenceConfig):
+    if config.use_sliding_windows:
+        return _classify_track_sliding(
+            lstm_model, track_frames, config.use_temporal_smoothing
+        )
+    return _classify_track_last50(
+        lstm_model, track_frames, config.use_temporal_smoothing
+    )
 
-    # Fallback: highest-confidence frame matching predicted class in track metadata
-    matching = [fr for fr in track_frames if fr["class_id"] == pred_idx]
-    if matching:
-        best_fr = max(matching, key=lambda f: f["conf"])
-        _dbg(f"no stored crop for {coral_id}; using frame metadata conf={best_fr['conf']}")
-    return entry[1] if entry else None
+
+def _select_representative_track(sequences, config: InferenceConfig):
+    if config.track_selection == "longest":
+        return max(sequences.items(), key=lambda kv: len(kv[1]))
+    return max(sequences.items(), key=lambda kv: _track_quality_score(kv[1]))
 
 
 def _aggregate_track_predictions(track_results):
-    """Quality-weighted vote across all analyzed tracks."""
     global_agg = np.zeros(NUM_CLASSES, dtype=np.float64)
     total_q = 0.0
     for tr in track_results:
@@ -396,6 +399,18 @@ def _aggregate_track_predictions(track_results):
     sorted_probs = np.sort(global_agg)
     margin = float(sorted_probs[-1] - sorted_probs[-2]) if NUM_CLASSES >= 2 else confidence
     return pred_idx, confidence, margin, global_agg
+
+
+def _pick_crop_for_prediction(coral_id, pred_idx, best_crops):
+    """EigenCAM crop aligned with final predicted class when possible."""
+    entry = best_crops.get(coral_id)
+    if entry is None:
+        return None
+    by_class = entry.get("by_class", {})
+    if pred_idx in by_class:
+        return by_class[pred_idx][1]
+    best = entry.get("best")
+    return best[1] if best else None
 
 
 def _is_low_confidence(confidence, margin):
@@ -428,19 +443,11 @@ def _get_models():
     return _yolo_model, _lstm_model, _eigen_cam
 
 
-def run_pipeline(video_path):
-    """
-    Runs the full pipeline on a video file.
-
-    Returns dict with:
-      predicted_class, confidence, confidence_margin, class_probabilities,
-      low_confidence, warning (optional), tracks_analyzed, representative_track,
-      eigencam_heatmap_base64, attention_weights
-    """
+def run_pipeline_with_config(video_path, config: InferenceConfig):
     yolo_model, lstm_model, eigen_cam = _get_models()
 
-    frames = _extract_frames(video_path)
-    sequences, best_crops = _track_frames(yolo_model, frames)
+    frames = _extract_frames(video_path, config)
+    sequences, best_crops = _track_frames(yolo_model, frames, config)
 
     if not sequences:
         raise ValueError(
@@ -451,7 +458,9 @@ def run_pipeline(video_path):
     track_results = []
     for coral_id, track_frames in sequences.items():
         quality = _track_quality_score(track_frames)
-        pred_idx, conf, margin, agg_probs, attn = _classify_track(lstm_model, track_frames)
+        pred_idx, conf, margin, agg_probs, attn = _classify_track(
+            lstm_model, track_frames, config
+        )
         track_results.append({
             "coral_id": coral_id,
             "quality": quality,
@@ -461,35 +470,34 @@ def run_pipeline(video_path):
             "margin": margin,
             "agg_probs": agg_probs,
             "attention": attn,
-            "track_frames": track_frames,
         })
 
-    # Representative track for attention viz + EigenCAM (best quality, not just longest).
-    representative = max(track_results, key=lambda t: t["quality"])
-    rep_id = representative["coral_id"]
+    rep_coral_id, rep_frames = _select_representative_track(sequences, config)
+    representative = next(t for t in track_results if t["coral_id"] == rep_coral_id)
 
-    # Global prediction: quality-weighted across all tracks (robust when multiple colonies appear).
-    pred_idx, confidence, margin, global_agg = _aggregate_track_predictions(track_results)
+    if config.multi_track_aggregation and len(track_results) > 1:
+        pred_idx, confidence, margin, global_agg = _aggregate_track_predictions(track_results)
+    else:
+        pred_idx = representative["pred_idx"]
+        confidence = representative["confidence"]
+        margin = representative["margin"]
+        global_agg = representative["agg_probs"]
+
     predicted_class = CLASSES[pred_idx]
     attention_weights = representative["attention"]
 
     low_confidence = _is_low_confidence(confidence, margin)
-    warning = None
-    if low_confidence:
-        warning = "Low confidence prediction – additional inspection recommended."
-
-    _dbg(
-        f"run_pipeline: {len(track_results)} track(s), rep={rep_id} "
-        f"(quality={representative['quality']:.2f}, len={representative['length']}), "
-        f"pred={predicted_class} conf={confidence:.4f} margin={margin:.4f}"
+    warning = (
+        "Low confidence prediction – additional inspection recommended."
+        if low_confidence else None
     )
 
-    crop_rgb = _pick_crop_for_track(rep_id, pred_idx, best_crops, representative["track_frames"])
-    if crop_rgb is None and best_crops:
-        # Last resort: best crop from representative track only
-        rep_crop = best_crops.get(rep_id)
-        if rep_crop:
-            crop_rgb = rep_crop[1]
+    _dbg(
+        f"run_pipeline config={config.label()} tracks={len(track_results)} "
+        f"rep={rep_coral_id} pred={predicted_class} conf={confidence:.4f}"
+    )
+
+    crop_rgb = _pick_crop_for_prediction(rep_coral_id, pred_idx, best_crops)
 
     eigencam_b64 = None
     if crop_rgb is not None:
@@ -499,11 +507,9 @@ def run_pipeline(video_path):
             if ok:
                 eigencam_b64 = base64.b64encode(buf.tobytes()).decode("ascii")
         except Exception:
-            logger.exception("EigenCAM failed for track %s", rep_id)
+            logger.exception("EigenCAM failed for track %s", rep_coral_id)
 
-    class_probabilities = {
-        CLASSES[i]: float(global_agg[i]) for i in range(NUM_CLASSES)
-    }
+    class_probabilities = {CLASSES[i]: float(global_agg[i]) for i in range(NUM_CLASSES)}
 
     return {
         "predicted_class": predicted_class,
@@ -513,7 +519,13 @@ def run_pipeline(video_path):
         "low_confidence": low_confidence,
         "warning": warning,
         "tracks_analyzed": len(track_results),
-        "representative_track": rep_id,
+        "representative_track": rep_coral_id,
+        "inference_config": config.label(),
         "eigencam_heatmap_base64": eigencam_b64,
         "attention_weights": attention_weights,
     }
+
+
+def run_pipeline(video_path):
+    """Run inference with production defaults (InferenceConfig.from_env())."""
+    return run_pipeline_with_config(video_path, InferenceConfig.from_env())
