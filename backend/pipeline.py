@@ -443,7 +443,7 @@ def _get_models():
     return _yolo_model, _lstm_model, _eigen_cam
 
 
-def run_pipeline_with_config(video_path, config: InferenceConfig):
+def run_pipeline_with_config(video_path, config: InferenceConfig, skip_eigencam: bool = False):
     yolo_model, lstm_model, eigen_cam = _get_models()
 
     frames = _extract_frames(video_path, config)
@@ -500,7 +500,7 @@ def run_pipeline_with_config(video_path, config: InferenceConfig):
     crop_rgb = _pick_crop_for_prediction(rep_coral_id, pred_idx, best_crops)
 
     eigencam_b64 = None
-    if crop_rgb is not None:
+    if crop_rgb is not None and not skip_eigencam:
         try:
             overlay = _get_eigencam(eigen_cam, crop_rgb)
             ok, buf = cv2.imencode(".png", cv2.cvtColor(overlay, cv2.COLOR_RGB2BGR))
