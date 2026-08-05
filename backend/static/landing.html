@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Coral Health Monitoring Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Manrope:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #060a0f;
+      --text: #ffffff;
+      --text-dim: #d5dee8;
+      --text-muted: #c2ccd8;
+      --accent: #1e4d8c;
+      --accent-soft: rgba(30, 77, 140, 0.28);
+      --border: rgba(255, 255, 255, 0.14);
+      --glass: rgba(8, 14, 22, 0.62);
+      --display: "Fraunces", Georgia, serif;
+      --sans: "Manrope", system-ui, sans-serif;
+      --text-glow: 0 1px 18px rgba(0, 0, 0, 0.55);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html {
+      scroll-behavior: auto;
+      background: #060a0f; /* fallback if video fails */
+    }
+
+    body {
+      font-family: var(--sans);
+      background: transparent;
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; cursor: pointer; }
+
+    /*
+      FULL-PAGE BACKGROUND VIDEO
+      Swap file: change the <source> src below.
+    */
+    #page-bg-video {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: -2;
+      display: block;
+    }
+
+    #page-bg-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse 70% 50% at 50% 30%, rgba(6, 14, 22, 0.2), transparent 60%),
+        linear-gradient(180deg, rgba(4, 8, 14, 0.38) 0%, rgba(4, 8, 14, 0.48) 50%, rgba(4, 8, 14, 0.62) 100%);
+    }
+
+    /* Subtle grain — keep below content */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      opacity: 0.28;
+      background-image:
+        radial-gradient(1px 1px at 12% 18%, rgba(255,255,255,0.3), transparent),
+        radial-gradient(1px 1px at 28% 72%, rgba(255,255,255,0.22), transparent),
+        radial-gradient(1px 1px at 58% 34%, rgba(255,255,255,0.18), transparent),
+        radial-gradient(1px 1px at 78% 82%, rgba(255,255,255,0.28), transparent),
+        radial-gradient(1px 1px at 88% 22%, rgba(255,255,255,0.2), transparent),
+        radial-gradient(1px 1px at 42% 48%, rgba(255,255,255,0.15), transparent);
+    }
+
+    .nav {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 40;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 22px 36px;
+      transition: background 0.35s, border-color 0.35s, backdrop-filter 0.35s;
+      border-bottom: 1px solid transparent;
+    }
+
+    .nav.scrolled {
+      background: rgba(6, 10, 15, 0.78);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom-color: var(--border);
+    }
+
+    .nav-mark {
+      font-family: var(--display);
+      font-size: 17px;
+      font-weight: 500;
+      letter-spacing: -0.02em;
+    }
+
+    .nav-mark em {
+      font-style: italic;
+      color: var(--accent);
+      font-weight: 400;
+    }
+
+    .nav-cta {
+      font-size: 13px;
+      font-weight: 500;
+      padding: 10px 18px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      transition: border-color 0.25s, background 0.25s;
+    }
+
+    .nav-cta:hover {
+      border-color: rgba(30, 77, 140, 0.65);
+      background: var(--accent-soft);
+    }
+
+    /* ========== SECTION 1: Hero ========== */
+    .hero {
+      position: relative;
+      z-index: 1;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 110px 28px 72px;
+    }
+
+    .hero-inner {
+      position: relative;
+      z-index: 2;
+      max-width: 780px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      text-shadow: var(--text-glow);
+      margin-bottom: 28px;
+    }
+
+    .eyebrow i {
+      width: 7px;
+      height: 7px;
+      background: var(--accent);
+      border-radius: 1px;
+      display: inline-block;
+      box-shadow: 0 0 10px rgba(30, 77, 140, 0.7);
+    }
+
+    .hero h1 {
+      font-family: var(--display);
+      font-weight: 500;
+      font-size: clamp(44px, 8vw, 78px);
+      line-height: 1.02;
+      letter-spacing: -0.03em;
+      margin-bottom: 28px;
+      text-shadow: var(--text-glow);
+    }
+
+    .hero h1 .line { display: block; }
+    .hero h1 .soft {
+      font-style: italic;
+      font-weight: 400;
+      color: var(--accent);
+    }
+
+    .hero-mission {
+      font-family: var(--display);
+      font-style: italic;
+      font-weight: 400;
+      font-size: clamp(17px, 2.2vw, 21px);
+      color: var(--text-dim);
+      margin-bottom: 40px;
+      line-height: 1.45;
+      text-shadow: var(--text-glow);
+    }
+
+    .hero-actions {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    .btn-solid {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--text);
+      color: #060a0f;
+      border: none;
+      border-radius: 999px;
+      padding: 14px 26px;
+      font-size: 14px;
+      font-weight: 600;
+      transition: transform 0.2s, opacity 0.2s;
+    }
+
+    .btn-solid:hover { transform: translateY(-1px); opacity: 0.9; }
+
+    .btn-line {
+      display: inline-flex;
+      align-items: center;
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 14px 22px;
+      font-size: 14px;
+      font-weight: 500;
+      transition: border-color 0.25s, background 0.25s;
+    }
+
+    .btn-line:hover {
+      border-color: rgba(30, 77, 140, 0.65);
+      background: var(--accent-soft);
+    }
+
+    .scroll-cue {
+      position: absolute;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 3;
+      font-size: 10px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .scroll-cue span {
+      width: 1px;
+      height: 36px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.4), transparent);
+    }
+
+    /* ========== SECTION 2: Story ========== */
+    .story {
+      position: relative;
+      z-index: 1;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 100px 28px;
+    }
+
+    .story-panel {
+      width: min(720px, 100%);
+      text-align: center;
+    }
+
+    .story-kicker {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--accent);
+      text-shadow: var(--text-glow);
+      margin-bottom: 24px;
+    }
+
+    .story-lead {
+      font-family: var(--display);
+      font-weight: 500;
+      font-size: clamp(30px, 5vw, 46px);
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      margin-bottom: 48px;
+      text-shadow: var(--text-glow);
+    }
+
+    .story-lead em {
+      font-style: italic;
+      font-weight: 400;
+      color: var(--accent);
+    }
+
+    .audience {
+      margin: 0 auto 48px;
+      max-width: 480px;
+    }
+
+    .audience-intro {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-muted);
+      text-shadow: var(--text-glow);
+      margin-bottom: 14px;
+    }
+
+    .audience-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 18px;
+    }
+
+    .audience-lines p {
+      font-family: var(--display);
+      font-size: clamp(22px, 3.2vw, 30px);
+      font-weight: 500;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+      text-shadow: var(--text-glow);
+    }
+
+    .audience-lines p.muted {
+      font-size: clamp(16px, 2.2vw, 20px);
+      font-weight: 400;
+      font-style: italic;
+      color: var(--text-dim);
+    }
+
+    .audience-close {
+      font-family: var(--display);
+      font-size: clamp(16px, 2.2vw, 20px);
+      font-weight: 400;
+      font-style: italic;
+      color: var(--text-dim);
+      line-height: 1.45;
+      text-shadow: var(--text-glow);
+    }
+
+    .pillars {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px 28px;
+      margin-top: 8px;
+      padding-top: 36px;
+      border-top: 1px solid rgba(255, 255, 255, 0.18);
+    }
+
+    .pillars span {
+      font-family: var(--display);
+      font-size: clamp(20px, 2.8vw, 26px);
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      text-shadow: var(--text-glow);
+    }
+
+    .pillars span.accent { color: var(--accent); font-style: italic; }
+
+    /* ========== SECTION 3: Close ========== */
+    .close {
+      position: relative;
+      z-index: 1;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      padding: 80px 28px 64px;
+    }
+
+    .close-inner {
+      width: min(980px, 100%);
+      margin: 0 auto;
+    }
+
+    .close-head {
+      text-align: center;
+      margin-bottom: 48px;
+    }
+
+    .close-head h2 {
+      font-family: var(--display);
+      font-weight: 500;
+      font-size: clamp(32px, 5.5vw, 52px);
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      margin-bottom: 12px;
+      text-shadow: var(--text-glow);
+    }
+
+    .close-head p {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--text-dim);
+      text-shadow: var(--text-glow);
+    }
+
+    .caps {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 12px;
+      margin-bottom: 36px;
+    }
+
+    .cap {
+      background: rgba(8, 14, 22, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px 16px;
+      text-align: center;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition: border-color 0.25s, transform 0.25s;
+    }
+
+    .cap:hover {
+      border-color: rgba(30, 77, 140, 0.75);
+      transform: translateY(-2px);
+    }
+
+    .cap strong {
+      display: block;
+      font-family: var(--display);
+      font-size: 22px;
+      font-weight: 500;
+      color: var(--accent);
+      margin-bottom: 8px;
+      letter-spacing: -0.02em;
+    }
+
+    .cap span {
+      display: block;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-dim);
+      line-height: 1.4;
+    }
+
+    .final-cta {
+      text-align: center;
+    }
+
+    .final-cta h3 {
+      font-family: var(--display);
+      font-weight: 500;
+      font-size: clamp(28px, 4vw, 40px);
+      letter-spacing: -0.02em;
+      margin-bottom: 24px;
+      text-shadow: var(--text-glow);
+    }
+
+    footer {
+      position: relative;
+      z-index: 1;
+      text-align: center;
+      padding: 0 24px 48px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+      text-shadow: var(--text-glow);
+    }
+
+    @media (max-width: 900px) {
+      .caps { grid-template-columns: repeat(3, 1fr); }
+    }
+
+    @media (max-width: 600px) {
+      .nav { padding: 18px 20px; }
+      .caps { grid-template-columns: repeat(2, 1fr); }
+      .hero { padding: 100px 20px 80px; }
+      .story, .close { padding-left: 20px; padding-right: 20px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      [data-anim] { opacity: 1 !important; transform: none !important; }
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+  </style>
+</head>
+<body>
+  <video id="page-bg-video" autoplay muted loop playsinline>
+    <source src="/static/landing-hero.mp4" type="video/mp4" />
+  </video>
+  <div id="page-bg-overlay"></div>
+
+  <nav class="nav" id="nav">
+    <a href="#top" class="nav-mark">Coral <em>Health</em></a>
+    <a href="/dashboard" class="nav-cta">Launch Dashboard →</a>
+  </nav>
+
+  <!-- SCROLL 1 · Hero -->
+  <section class="hero" id="top">
+    <div class="hero-inner">
+      <div class="eyebrow" data-anim><i></i> Marine AI</div>
+      <h1>
+        <span class="line" data-anim>Every Reef.</span>
+        <span class="line" data-anim>Every Frame.</span>
+        <span class="line soft" data-anim>Protected.</span>
+      </h1>
+      <p class="hero-mission" data-anim>Protecting coral reefs through explainable AI.</p>
+      <div class="hero-actions" data-anim>
+        <a href="/dashboard" class="btn-solid">Launch Dashboard →</a>
+        <a href="#story" class="btn-line">Explore</a>
+      </div>
+    </div>
+
+    <div class="scroll-cue" data-anim>
+      Scroll
+      <span></span>
+    </div>
+  </section>
+
+  <!-- SCROLL 2 · Story (why + who + AI + capabilities) -->
+  <section class="story" id="story">
+    <div class="story-panel">
+      <p class="story-kicker" data-anim>The need</p>
+      <h2 class="story-lead" data-anim>
+        Coral reefs are vanishing<br />
+        faster than we can watch them.<br />
+        <em>AI makes monitoring possible.</em>
+      </h2>
+
+      <div class="audience">
+        <p class="audience-intro" data-anim>Whether you're</p>
+        <div class="audience-lines">
+          <p data-anim>a marine researcher,</p>
+          <p data-anim>part of a conservation team,</p>
+          <p class="muted" data-anim>or simply curious about marine life,</p>
+        </div>
+        <p class="audience-close" data-anim>
+          this platform helps understand, monitor and protect coral reefs
+          using explainable artificial intelligence.
+        </p>
+      </div>
+
+      <div class="pillars">
+        <span data-anim>Detect.</span>
+        <span data-anim>Track.</span>
+        <span data-anim>Understand.</span>
+        <span class="accent" data-anim>Protect.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCROLL 3 · Capabilities + preview + CTA -->
+  <section class="close" id="capabilities">
+    <div class="close-inner">
+      <div class="close-head">
+        <h2 data-anim>From footage to clarity.</h2>
+        <p data-anim>Five stages. One explainable assessment.</p>
+      </div>
+
+      <div class="caps">
+        <div class="cap" data-anim>
+          <strong>Detect</strong>
+          <span>YOLOv8 Coral Detection</span>
+        </div>
+        <div class="cap" data-anim>
+          <strong>Track</strong>
+          <span>ByteTrack Multi-object Tracking</span>
+        </div>
+        <div class="cap" data-anim>
+          <strong>Analyse</strong>
+          <span>Bi-LSTM Temporal Intelligence</span>
+        </div>
+        <div class="cap" data-anim>
+          <strong>Explain</strong>
+          <span>EigenCAM Explainability</span>
+        </div>
+        <div class="cap" data-anim>
+          <strong>Report</strong>
+          <span>Professional Health Reports</span>
+        </div>
+      </div>
+
+      <div class="final-cta">
+        <h3 data-anim>Ready to explore coral health?</h3>
+        <div data-anim>
+          <a href="/dashboard" class="btn-solid">Launch Dashboard →</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    Coral Health Monitoring Platform · v1.0.0
+  </footer>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+  <script>
+    (function () {
+      const heroVid = document.getElementById('page-bg-video');
+      if (heroVid) {
+        heroVid.muted = true;
+        const play = () => { const p = heroVid.play(); if (p) p.catch(() => {}); };
+        play();
+        heroVid.addEventListener('canplay', play, { once: true });
+        ['click', 'touchstart', 'keydown'].forEach((evt) =>
+          window.addEventListener(evt, play, { once: true, passive: true })
+        );
+      }
+
+      const nav = document.getElementById('nav');
+      window.addEventListener('scroll', () => {
+        nav.classList.toggle('scrolled', window.scrollY > 24);
+      }, { passive: true });
+
+      function revealAll() {
+        document.querySelectorAll('[data-anim]').forEach((el) => {
+          el.style.opacity = '1';
+          el.style.transform = 'none';
+        });
+      }
+
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduce || typeof gsap === 'undefined') {
+        revealAll();
+        return;
+      }
+
+      gsap.registerPlugin(ScrollTrigger);
+
+      const heroEls = gsap.utils.toArray('.hero [data-anim]');
+      gsap.fromTo(
+        heroEls,
+        { opacity: 0, y: 40 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 1.05,
+          stagger: 0.11,
+          ease: 'power3.out',
+          delay: 0.08,
+        }
+      );
+
+      setTimeout(() => {
+        heroEls.forEach((el) => {
+          if (getComputedStyle(el).opacity === '0') {
+            el.style.opacity = '1';
+            el.style.transform = 'none';
+          }
+        });
+      }, 2200);
+
+      // Story panel — staggered scroll story
+      gsap.utils.toArray('#story [data-anim]').forEach((el, i) => {
+        gsap.fromTo(
+          el,
+          { opacity: 0, y: 36 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.85,
+            ease: 'power3.out',
+            scrollTrigger: {
+              trigger: el,
+              start: 'top 92%',
+              toggleActions: 'play none none none',
+            },
+            delay: Math.min(i * 0.03, 0.2),
+          }
+        );
+      });
+
+      // Soft parallax on story lead
+      gsap.to('.story-lead', {
+        y: -24,
+        ease: 'none',
+        scrollTrigger: {
+          trigger: '#story',
+          start: 'top bottom',
+          end: 'bottom top',
+          scrub: true,
+        },
+      });
+
+      // Close section
+      gsap.fromTo(
+        '#capabilities .close-head [data-anim]',
+        { opacity: 0, y: 28 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.8,
+          stagger: 0.1,
+          ease: 'power3.out',
+          scrollTrigger: {
+            trigger: '#capabilities',
+            start: 'top 75%',
+          },
+        }
+      );
+
+      gsap.fromTo(
+        '#capabilities .cap',
+        { opacity: 0, y: 24, scale: 0.97 },
+        {
+          opacity: 1,
+          y: 0,
+          scale: 1,
+          duration: 0.55,
+          stagger: 0.07,
+          ease: 'power2.out',
+          scrollTrigger: {
+            trigger: '.caps',
+            start: 'top 85%',
+          },
+        }
+      );
+
+      gsap.fromTo(
+        '#capabilities .final-cta [data-anim]',
+        { opacity: 0, y: 22 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.75,
+          stagger: 0.1,
+          ease: 'power3.out',
+          scrollTrigger: {
+            trigger: '.final-cta',
+            start: 'top 90%',
+          },
+        }
+      );
+    })();
+  </script>
+</body>
+</html>
