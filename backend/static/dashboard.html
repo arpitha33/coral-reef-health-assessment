@@ -1,0 +1,3156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Coral Health Monitoring Dashboard</title>
+  <style>
+    :root {
+      --navy-deep: rgba(6, 12, 22, 0.78);
+      --navy-panel: rgba(10, 18, 30, 0.72);
+      --navy-card: rgba(14, 24, 38, 0.65);
+      --border: rgba(255, 255, 255, 0.1);
+      --border-glow: rgba(34, 211, 238, 0.28);
+      --text: #f0f6fc;
+      --text-dim: #8ba3b8;
+      --text-muted: #6b8299;
+      --accent: #22d3ee;
+      --accent-soft: rgba(34, 211, 238, 0.12);
+      --accent-hover: #06b6d4;
+      --healthy: #34d399;
+      --bleached: #fbbf24;
+      --dead: #94a3b8;
+      --success: #4ade80;
+      --radius: 14px;
+      --radius-sm: 10px;
+      --shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+      --glow: 0 0 20px rgba(34, 211, 238, 0.08);
+      --mono: "SF Mono", "Cascadia Code", "Consolas", monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ---- Background video (preserved) ---- */
+    #bg-video {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: -2;
+    }
+
+    #bg-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background:
+        linear-gradient(180deg, rgba(4, 10, 18, 0.52) 0%, rgba(4, 10, 18, 0.38) 40%, rgba(4, 10, 18, 0.58) 100%);
+    }
+
+    /* ---- Layout ---- */
+    .wrap {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 32px 24px 64px;
+      min-height: 100%;
+    }
+
+    /* ---- Header ---- */
+    .dashboard-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 20px;
+      margin-bottom: 28px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 12px;
+    }
+
+    .header-brand .org-line {
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 10px;
+      font-weight: 600;
+    }
+
+    .header-brand h1 {
+      font-size: clamp(24px, 4vw, 34px);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+    }
+
+    .header-brand .subtitle {
+      margin-top: 8px;
+      color: var(--text-dim);
+      font-size: 15px;
+      max-width: 520px;
+      line-height: 1.45;
+    }
+
+    .backend-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--border-glow);
+      background: var(--navy-panel);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: var(--glow);
+      white-space: nowrap;
+    }
+
+    .backend-badge .pulse {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+      animation: pulse 2s ease infinite;
+    }
+
+    .backend-badge.offline .pulse {
+      background: #64748b;
+      box-shadow: none;
+      animation: none;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+
+    /* ---- Glass panels ---- */
+    .panel {
+      background: var(--navy-panel);
+      backdrop-filter: blur(16px) saturate(130%);
+      -webkit-backdrop-filter: blur(16px) saturate(130%);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .panel-glow {
+      border-color: var(--border-glow);
+      box-shadow: var(--shadow), var(--glow);
+    }
+
+    .section-label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+
+    .section-label::before {
+      content: "";
+      width: 3px;
+      height: 14px;
+      background: var(--accent);
+      border-radius: 2px;
+      box-shadow: 0 0 8px var(--accent);
+    }
+
+  /* ---- KPI Row ---- */
+    #kpi-section {
+      display: none;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    #kpi-section.show {
+      display: grid;
+      animation: fadeUp 0.5s ease;
+    }
+
+    @media (max-width: 900px) {
+      #kpi-section { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media (max-width: 480px) {
+      #kpi-section { grid-template-columns: 1fr; }
+    }
+
+    .kpi-card {
+      padding: 20px 22px;
+      background: var(--navy-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      transition: border-color 0.25s, box-shadow 0.25s;
+    }
+
+    .kpi-card:hover {
+      border-color: var(--border-glow);
+      box-shadow: var(--glow);
+    }
+
+    .kpi-card .kpi-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      border: 1px solid var(--border-glow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 14px;
+      color: var(--accent);
+    }
+
+    .kpi-card .kpi-icon svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .kpi-card .kpi-label {
+      font-size: 12px;
+      color: var(--text-dim);
+      letter-spacing: 0.04em;
+      margin-bottom: 6px;
+    }
+
+    .kpi-card .kpi-value {
+      font-family: var(--mono);
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+    }
+
+    .kpi-card .kpi-unit {
+      font-size: 13px;
+      color: var(--text-muted);
+      font-family: var(--mono);
+      margin-top: 4px;
+    }
+
+    /* ---- Upload ---- */
+    .upload-panel {
+      padding: 24px;
+      margin-bottom: 24px;
+    }
+
+    .dropzone-frame {
+      position: relative;
+      padding: 3px;
+    }
+
+    .dropzone-frame .corner {
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      pointer-events: none;
+      z-index: 2;
+      transition: border-color 0.2s;
+    }
+
+    .dropzone-frame .corner-tl {
+      top: 0; left: 0;
+      border-top: 2px solid var(--border-glow);
+      border-left: 2px solid var(--border-glow);
+    }
+
+    .dropzone-frame .corner-tr {
+      top: 0; right: 0;
+      border-top: 2px solid var(--border-glow);
+      border-right: 2px solid var(--border-glow);
+    }
+
+    .dropzone-frame .corner-bl {
+      bottom: 0; left: 0;
+      border-bottom: 2px solid var(--border-glow);
+      border-left: 2px solid var(--border-glow);
+    }
+
+    .dropzone-frame .corner-br {
+      bottom: 0; right: 0;
+      border-bottom: 2px solid var(--border-glow);
+      border-right: 2px solid var(--border-glow);
+    }
+
+    .dropzone-frame:hover .corner,
+    .dropzone-frame.dragover .corner {
+      border-color: var(--accent);
+    }
+
+    .dropzone {
+      display: block;
+      position: relative;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: var(--radius-sm);
+      padding: 44px 28px;
+      text-align: center;
+      cursor: pointer;
+      background: rgba(0, 0, 0, 0.18);
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    .dropzone:hover,
+    .dropzone.dragover {
+      background: var(--accent-soft);
+      border-color: var(--border-glow);
+    }
+
+    .dropzone .upload-icon {
+      width: 52px;
+      height: 52px;
+      margin: 0 auto 16px;
+      border-radius: 14px;
+      background: var(--accent-soft);
+      border: 1px solid var(--border-glow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--accent);
+    }
+
+    .dropzone .upload-icon svg {
+      width: 26px;
+      height: 26px;
+    }
+
+    .dropzone .main-text {
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .dropzone .sub-text {
+      color: var(--text-dim);
+      font-size: 14px;
+      margin-top: 8px;
+      line-height: 1.45;
+    }
+
+    .dropzone .filename {
+      margin-top: 16px;
+      font-size: 13px;
+      font-family: var(--mono);
+      color: var(--accent);
+      word-break: break-all;
+      padding: 8px 14px;
+      background: rgba(0, 0, 0, 0.25);
+      border-radius: 8px;
+      display: inline-block;
+      max-width: 100%;
+    }
+
+    .actions {
+      display: flex;
+      gap: 12px;
+      margin-top: 20px;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    button.primary {
+      background: linear-gradient(135deg, var(--accent) 0%, var(--accent-hover) 100%);
+      color: #042028;
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 13px 30px;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      transition: transform 0.05s, box-shadow 0.2s;
+      box-shadow: 0 4px 16px rgba(34, 211, 238, 0.25);
+    }
+
+    button.primary:hover:not(:disabled) {
+      box-shadow: 0 6px 24px rgba(34, 211, 238, 0.35);
+    }
+
+    button.primary:active:not(:disabled) { transform: translateY(1px); }
+    button.primary:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+
+    button.ghost {
+      background: transparent;
+      color: var(--text-dim);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 13px 22px;
+      font-size: 14px;
+      cursor: pointer;
+      transition: color 0.2s, border-color 0.2s;
+    }
+
+    button.ghost:hover { color: var(--text); border-color: var(--border-glow); }
+
+    .status {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      margin-top: 22px;
+      color: var(--text-dim);
+      font-size: 14px;
+    }
+
+    .status.show { display: flex; }
+
+    .spinner {
+      width: 22px;
+      height: 22px;
+      border: 2.5px solid rgba(255, 255, 255, 0.15);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .error-banner,
+    .warning-banner {
+      display: none;
+      margin-top: 18px;
+      padding: 14px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .error-banner {
+      background: rgba(248, 113, 113, 0.1);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      color: #fecaca;
+    }
+
+    .warning-banner {
+      background: rgba(251, 191, 36, 0.1);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      color: #fde68a;
+    }
+
+    .error-banner.show,
+    .warning-banner.show { display: block; }
+
+    /* ---- Results ---- */
+    #results { display: none; }
+    #results.show {
+      display: block;
+      animation: fadeUp 0.45s ease;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .results-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      margin-bottom: 20px;
+    }
+
+    @media (max-width: 860px) {
+      .results-row { grid-template-columns: 1fr; }
+    }
+
+    .card { padding: 24px; }
+
+    .card-title {
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      font-weight: 600;
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card-title svg {
+      width: 16px;
+      height: 16px;
+      color: var(--accent);
+      opacity: 0.85;
+    }
+
+    /* Prediction card */
+    .prediction-hero {
+      display: flex;
+      align-items: flex-start;
+      gap: 24px;
+      margin-bottom: 24px;
+    }
+
+    @media (max-width: 600px) {
+      .prediction-hero { flex-direction: column; }
+    }
+
+    .verdict-icon-wrap {
+      width: 72px;
+      height: 72px;
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--border-glow);
+      background: rgba(0, 0, 0, 0.25);
+      flex-shrink: 0;
+    }
+
+    .verdict-icon-wrap svg {
+      width: 36px;
+      height: 36px;
+    }
+
+    .verdict-main .status-label {
+      font-size: 12px;
+      color: var(--text-dim);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+
+    .verdict-main .verdict-label {
+      font-size: 36px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+
+    .gauge-wrap {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      margin-bottom: 22px;
+    }
+
+    .gauge-svg {
+      width: 120px;
+      height: 120px;
+      flex-shrink: 0;
+    }
+
+    .gauge-svg .gauge-track {
+      fill: none;
+      stroke: rgba(255, 255, 255, 0.08);
+      stroke-width: 8;
+    }
+
+    .gauge-svg .gauge-fill {
+      fill: none;
+      stroke-width: 8;
+      stroke-linecap: round;
+      transform: rotate(-90deg);
+      transform-origin: center;
+      transition: stroke-dashoffset 1s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .gauge-center {
+      font-family: var(--mono);
+      font-size: 22px;
+      font-weight: 700;
+    }
+
+    .gauge-center .gauge-sub {
+      font-size: 11px;
+      color: var(--text-dim);
+      font-weight: 500;
+      letter-spacing: 0.06em;
+    }
+
+    .gauge-meta .gauge-title {
+      font-size: 14px;
+      color: var(--text-dim);
+      margin-bottom: 4px;
+    }
+
+    .gauge-meta .gauge-pct {
+      font-family: var(--mono);
+      font-size: 32px;
+      font-weight: 700;
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    @media (max-width: 480px) {
+      .stat-grid { grid-template-columns: 1fr; }
+    }
+
+    .stat-item {
+      padding: 12px 14px;
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .stat-item .stat-key {
+      font-size: 11px;
+      color: var(--text-muted);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .stat-item .stat-val {
+      font-family: var(--mono);
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+  /* Probability bars */
+    .prob-list { display: flex; flex-direction: column; gap: 18px; }
+
+    .prob-row .prob-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 8px;
+    }
+
+    .prob-row .prob-name {
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .prob-row .prob-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .prob-row .prob-pct {
+      font-family: var(--mono);
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .prob-bar {
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      overflow: hidden;
+    }
+
+    .prob-bar .prob-fill {
+      height: 100%;
+      border-radius: 999px;
+      width: 0;
+      transition: width 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Preview / heatmap panels */
+    .viz-panel {
+      min-height: 220px;
+      position: relative;
+    }
+
+    .viz-panel img {
+      width: 100%;
+      border-radius: var(--radius-sm);
+      display: block;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.3);
+      cursor: zoom-in;
+      transition: border-color 0.2s;
+    }
+
+    .viz-panel img:hover {
+      border-color: var(--border-glow);
+    }
+
+    .viz-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 200px;
+      padding: 32px;
+      text-align: center;
+      border: 1px dashed var(--border);
+      border-radius: var(--radius-sm);
+      background: rgba(0, 0, 0, 0.15);
+      color: var(--text-dim);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .viz-empty svg {
+      width: 40px;
+      height: 40px;
+      margin-bottom: 14px;
+      opacity: 0.4;
+    }
+
+    .viz-caption {
+      margin-top: 14px;
+      font-size: 13px;
+      color: var(--text-dim);
+      line-height: 1.55;
+    }
+
+    .heatmap-loading {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      min-height: 200px;
+      color: var(--text-dim);
+      font-size: 14px;
+    }
+
+    .heatmap-loading.show { display: flex; }
+
+    /* Attention chart */
+    .attn-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-bottom: 18px;
+      padding: 14px 16px;
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .attn-stat .attn-stat-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .attn-stat .attn-stat-val {
+      font-family: var(--mono);
+      font-size: 15px;
+      font-weight: 600;
+      margin-top: 2px;
+    }
+
+    .chart-wrap {
+      position: relative;
+      padding-bottom: 28px;
+    }
+
+    .chart {
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 180px;
+      padding: 8px 0 0;
+      overflow-x: auto;
+    }
+
+    .bar-col {
+      flex: 1 0 8px;
+      min-width: 6px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      height: 100%;
+      position: relative;
+    }
+
+    .bar {
+      width: 100%;
+      background: linear-gradient(180deg, var(--accent) 0%, rgba(34, 211, 238, 0.25) 100%);
+      border-radius: 3px 3px 0 0;
+      min-height: 2px;
+      transition: height 0.6s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s;
+      cursor: default;
+    }
+
+    .bar-col:hover .bar {
+      opacity: 0.85;
+      filter: brightness(1.15);
+    }
+
+  .bar-col.peak .bar {
+      background: linear-gradient(180deg, #67e8f9 0%, var(--accent) 100%);
+      box-shadow: 0 0 12px rgba(34, 211, 238, 0.4);
+    }
+
+    .chart-x-labels {
+      display: flex;
+      justify-content: space-between;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-family: var(--mono);
+      margin-top: 10px;
+    }
+
+    .attn-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--text-dim);
+      line-height: 1.5;
+    }
+
+    .attn-legend span {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      background: linear-gradient(180deg, var(--accent), rgba(34, 211, 238, 0.3));
+    }
+
+    .legend-swatch.peak {
+      background: linear-gradient(180deg, #67e8f9, var(--accent));
+      box-shadow: 0 0 6px rgba(34, 211, 238, 0.5);
+    }
+
+    .tooltip {
+      position: fixed;
+      z-index: 1000;
+      padding: 8px 12px;
+      background: var(--navy-deep);
+      border: 1px solid var(--border-glow);
+      border-radius: 8px;
+      font-size: 12px;
+      font-family: var(--mono);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s;
+      box-shadow: var(--shadow);
+    }
+
+    .tooltip.show { opacity: 1; }
+
+    /* Analytics table */
+    .analytics-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    @media (max-width: 600px) {
+      .analytics-grid { grid-template-columns: 1fr; }
+    }
+
+    .analytics-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      background: rgba(0, 0, 0, 0.18);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      gap: 12px;
+    }
+
+    .analytics-item .a-key {
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+
+    .analytics-item .a-val {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 600;
+      text-align: right;
+    }
+
+    /* System status */
+    .sys-list { display: flex; flex-direction: column; gap: 10px; }
+
+    .sys-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 14px;
+      background: rgba(0, 0, 0, 0.18);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .sys-row .sys-name {
+      font-size: 13px;
+      color: var(--text-dim);
+    }
+
+    .sys-row .sys-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      font-family: var(--mono);
+    }
+
+    .sys-indicator {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 6px var(--success);
+    }
+
+    .sys-indicator.warn {
+      background: var(--bleached);
+      box-shadow: 0 0 6px var(--bleached);
+    }
+
+    .sys-indicator.off {
+      background: #64748b;
+      box-shadow: none;
+    }
+
+    /* Lightbox */
+    .lightbox {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      background: rgba(4, 8, 14, 0.88);
+      backdrop-filter: blur(8px);
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+
+    .lightbox.show {
+      display: flex;
+    }
+
+    .lightbox img {
+      max-width: 95%;
+      max-height: 90vh;
+      border-radius: var(--radius);
+      border: 1px solid var(--border-glow);
+      box-shadow: var(--shadow);
+    }
+
+    footer {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 12px;
+      margin-top: 40px;
+      letter-spacing: 0.04em;
+    }
+
+    /* ---- Phase 2: Research platform features ---- */
+    #pipeline-section {
+      display: none;
+      margin-bottom: 24px;
+    }
+
+    #pipeline-section.show { display: block; animation: fadeUp 0.4s ease; }
+
+    .pipeline-flow {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      padding: 8px 4px;
+    }
+
+    .pipeline-step {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      transition: background 0.3s, border-color 0.3s, box-shadow 0.3s;
+    }
+
+    .pipeline-step .step-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.25);
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--text-muted);
+    }
+
+    .pipeline-step .step-body { flex: 1; min-width: 0; }
+    .pipeline-step .step-name { font-size: 14px; font-weight: 600; }
+    .pipeline-step .step-desc { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+    .pipeline-step .step-status {
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+    }
+
+    .pipeline-step.pending { opacity: 0.45; }
+    .pipeline-step.active {
+      border-color: var(--border-glow);
+      background: var(--accent-soft);
+      box-shadow: var(--glow);
+    }
+    .pipeline-step.active .step-icon {
+      border-color: var(--accent);
+      color: var(--accent);
+      animation: pulse 1.5s ease infinite;
+    }
+    .pipeline-step.active .step-status { color: var(--accent); }
+
+    .pipeline-step.done {
+      border-color: rgba(74, 222, 128, 0.25);
+      background: rgba(74, 222, 128, 0.06);
+    }
+    .pipeline-step.done .step-icon {
+      border-color: var(--success);
+      background: rgba(74, 222, 128, 0.15);
+      color: var(--success);
+    }
+    .pipeline-step.done .step-status { color: var(--success); }
+
+    .pipeline-arrow {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 12px;
+      line-height: 1;
+      padding: 2px 0;
+      opacity: 0.5;
+    }
+
+    .insight-list, .summary-text {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .insight-item, .summary-para {
+      padding: 12px 14px;
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-size: 15px;
+      line-height: 1.55;
+      color: #e8f1f8;
+    }
+
+    .summary-para::before {
+      content: "•";
+      color: var(--accent);
+      margin-right: 8px;
+      font-weight: 700;
+    }
+
+    .insight-item::before {
+      content: "›";
+      color: var(--accent);
+      margin-right: 8px;
+      font-weight: 700;
+    }
+
+    .timeline-interactive {
+      padding: 16px 4px 8px;
+    }
+
+    .timeline-header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-bottom: 16px;
+      padding: 14px 16px;
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .timeline-meta .tl-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .timeline-meta .tl-val {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 600;
+      margin-top: 2px;
+    }
+
+    .timeline-rail-wrap {
+      position: relative;
+      padding: 28px 8px 12px;
+    }
+
+    .timeline-rail {
+      position: relative;
+      height: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .timeline-rail-fill {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, rgba(34, 211, 238, 0.15), rgba(34, 211, 238, 0.45));
+      border-radius: 999px;
+      width: 0%;
+      transition: width 0.4s ease;
+    }
+
+    .timeline-markers {
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      top: 18px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    .timeline-point {
+      position: absolute;
+      top: 14px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      background: var(--navy-deep);
+      transform: translateX(-50%);
+      cursor: pointer;
+      pointer-events: auto;
+      transition: transform 0.15s, border-color 0.2s, box-shadow 0.2s;
+      z-index: 2;
+    }
+
+    .timeline-point:hover {
+      transform: translateX(-50%) scale(1.2);
+      border-color: var(--accent);
+    }
+
+    .timeline-point.peak {
+      border-color: var(--accent);
+      background: var(--accent);
+      box-shadow: 0 0 10px rgba(34, 211, 238, 0.6);
+    }
+
+    .timeline-point.selected {
+      border-color: #fff;
+      box-shadow: 0 0 12px rgba(255, 255, 255, 0.5);
+      transform: translateX(-50%) scale(1.25);
+    }
+
+    .timeline-axis {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--text-muted);
+      margin-top: 14px;
+      padding: 0 4px;
+    }
+
+    .assessment-timeline {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 16px;
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      min-height: 64px;
+      align-items: center;
+    }
+
+    .assessment-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      flex-shrink: 0;
+      transition: transform 0.15s;
+    }
+
+    .assessment-dot:hover { transform: scale(1.3); }
+    .assessment-dot.peak { box-shadow: 0 0 8px currentColor; }
+
+    .history-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+      align-items: center;
+    }
+
+    .history-search {
+      flex: 1;
+      min-width: 180px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.25);
+      color: var(--text);
+      font-size: 14px;
+    }
+
+    .history-search:focus {
+      outline: none;
+      border-color: var(--border-glow);
+    }
+
+    .history-table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .history-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .history-table th {
+      text-align: left;
+      padding: 12px 14px;
+      background: rgba(0, 0, 0, 0.3);
+      color: var(--text-dim);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .history-table th:hover { color: var(--accent); }
+
+    .history-table td {
+      padding: 11px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      font-family: var(--mono);
+    }
+
+    .history-table tr:hover td { background: rgba(255, 255, 255, 0.03); }
+
+    .history-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .history-actions .btn-sm { padding: 6px 10px; font-size: 11px; }
+
+    .report-id-cell { font-size: 11px; color: var(--text-muted); }
+
+    .history-empty {
+      padding: 32px;
+      text-align: center;
+      color: var(--text-dim);
+      font-size: 14px;
+    }
+
+  .btn-sm {
+      padding: 9px 16px;
+      font-size: 13px;
+      border-radius: 8px;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.2);
+      color: var(--text-dim);
+    }
+
+    .btn-sm:hover { color: var(--text); border-color: var(--border-glow); }
+
+    .report-inline {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+    }
+
+    .report-inline #generate-report-btn {
+      font-size: 11px;
+      padding: 6px 11px;
+      opacity: 0.85;
+      letter-spacing: 0.02em;
+    }
+
+    .report-inline #generate-report-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .selected-frame-banner {
+      display: none;
+      margin-top: 12px;
+      padding: 10px 14px;
+      background: var(--accent-soft);
+      border: 1px solid var(--border-glow);
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-family: var(--mono);
+    }
+
+    .selected-frame-banner.show { display: block; }
+
+    .research-block { margin-bottom: 20px; }
+
+    /* Phase 3 polish */
+    body.page-enter { animation: pageIn 0.5s ease; }
+    @keyframes pageIn { from { opacity: 0; } to { opacity: 1; } }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn-header {
+      padding: 8px 14px;
+      font-size: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.25);
+      color: var(--text-dim);
+      cursor: pointer;
+      transition: border-color 0.2s, color 0.2s, background 0.2s;
+    }
+    .btn-header:hover { color: var(--text); border-color: var(--border-glow); background: var(--accent-soft); }
+
+    .loading-panel {
+      display: none;
+      margin-top: 22px;
+      padding: 20px;
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid var(--border-glow);
+      border-radius: var(--radius-sm);
+    }
+    .loading-panel.show { display: block; animation: fadeUp 0.35s ease; }
+
+    .loading-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .loading-shimmer {
+      width: 100%;
+      height: 3px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 18px;
+    }
+    .loading-shimmer span {
+      display: block;
+      height: 100%;
+      width: 40%;
+      background: linear-gradient(90deg, transparent, var(--accent), transparent);
+      animation: shimmer 1.2s ease infinite;
+    }
+    @keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
+
+    .loading-stages { display: flex; flex-direction: column; gap: 8px; }
+    .loading-stage {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--text-muted);
+      transition: color 0.25s;
+    }
+    .loading-stage.done { color: var(--success); }
+    .loading-stage.active { color: var(--accent); font-weight: 600; }
+    .loading-stage .ls-mark { font-family: var(--mono); width: 18px; }
+
+    .card.reveal-in { animation: fadeUp 0.55s ease backwards; }
+    .panel.card:hover { border-color: rgba(34, 211, 238, 0.18); }
+
+    button.primary { position: relative; overflow: hidden; }
+    button.primary::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle, rgba(255,255,255,0.35) 0%, transparent 70%);
+      transform: scale(0);
+      opacity: 0;
+      transition: transform 0.45s, opacity 0.45s;
+    }
+    button.primary:active::after { transform: scale(2.5); opacity: 1; transition: 0s; }
+
+    .viz-empty .empty-title {
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 6px;
+      display: block;
+    }
+
+    .demo-panel {
+      margin-top: 24px;
+      padding: 18px 20px;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      font-size: 12px;
+      font-family: var(--mono);
+      color: var(--text-dim);
+      line-height: 1.7;
+    }
+    .demo-panel h4 {
+      font-family: inherit;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+
+    .tour-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 3000;
+      background: rgba(4, 8, 14, 0.55);
+    }
+    .tour-overlay.show { display: block; }
+    .tour-spotlight {
+      position: fixed;
+      border: 2px solid var(--accent);
+      border-radius: var(--radius);
+      box-shadow: 0 0 0 9999px rgba(4, 8, 14, 0.65), 0 0 24px rgba(34, 211, 238, 0.4);
+      pointer-events: none;
+      transition: all 0.35s ease;
+      z-index: 3001;
+    }
+    .tour-card {
+      position: fixed;
+      z-index: 3002;
+      max-width: 360px;
+      padding: 20px;
+      background: var(--navy-panel);
+      border: 1px solid var(--border-glow);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+    .tour-card h4 { margin-bottom: 8px; font-size: 15px; }
+    .tour-card p { font-size: 13px; color: var(--text-dim); line-height: 1.5; margin-bottom: 16px; }
+    .tour-card .tour-actions { display: flex; gap: 10px; }
+
+    /* Final polish: design system + responsiveness */
+    .results-row { align-items: stretch; }
+    .results-row > .panel { height: 100%; }
+
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible,
+    .btn-header:focus-visible,
+    .btn-sm:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .error-banner {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+    }
+    .error-banner::before {
+      content: "⚠";
+      color: #fecaca;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 1440px) {
+      .wrap { max-width: 1120px; }
+    }
+
+    @media (max-width: 1366px) {
+      .wrap { padding: 28px 20px 56px; }
+      .kpi-card .kpi-value { font-size: 24px; }
+      .gauge-wrap { gap: 16px; }
+      .history-table { font-size: 12px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body class="page-enter">
+  <video id="bg-video" autoplay muted loop playsinline preload="auto" poster="">
+    <source src="/static/coral-bg.mp4" type="video/mp4" />
+  </video>
+  <div id="bg-overlay"></div>
+
+  <div class="wrap">
+    <header class="dashboard-header">
+      <div class="header-brand">
+        <div class="org-line">Marine AI · Reef Observatory</div>
+        <h1>Coral Health Monitoring Dashboard</h1>
+        <p class="subtitle">AI-powered Spatio-Temporal Coral Reef Health Assessment</p>
+      </div>
+      <div class="header-right">
+      <div class="backend-badge" id="backend-badge">
+        <span class="pulse"></span>
+        <span id="backend-badge-text">Checking backend…</span>
+      </div>
+      <div class="header-actions">
+        <a href="/" class="btn-header" aria-label="Return to home page">← Home</a>
+        <button type="button" class="btn-header" id="tour-btn" aria-label="Start guided product tour">Take a Quick Tour</button>
+        <button type="button" class="btn-header" id="demo-toggle" aria-label="Toggle demo mode information">Demo Mode</button>
+      </div>
+      </div>
+    </header>
+
+    <div id="kpi-section">
+      <div class="kpi-card">
+        <div class="kpi-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2"/><path d="M7 2v20M17 2v20M2 12h20"/></svg>
+        </div>
+        <div class="kpi-label">Frames Processed</div>
+        <div class="kpi-value" id="kpi-frames">—</div>
+        <div class="kpi-unit" id="kpi-frames-note"></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+        </div>
+        <div class="kpi-label">Coral Tracks</div>
+        <div class="kpi-value" id="kpi-tracks">—</div>
+        <div class="kpi-unit">detected &amp; tracked</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        </div>
+        <div class="kpi-label">Prediction Confidence</div>
+        <div class="kpi-value" id="kpi-confidence">—</div>
+        <div class="kpi-unit">Bi-LSTM softmax</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+        </div>
+        <div class="kpi-label">Inference Time</div>
+        <div class="kpi-value" id="kpi-inference">—</div>
+        <div class="kpi-unit">end-to-end pipeline</div>
+      </div>
+    </div>
+
+    <div class="panel upload-panel panel-glow">
+      <div class="section-label">Acquisition · Upload Footage</div>
+      <div class="dropzone-frame" id="dropzone-frame">
+        <span class="corner corner-tl"></span>
+        <span class="corner corner-tr"></span>
+        <span class="corner corner-bl"></span>
+        <span class="corner corner-br"></span>
+        <label class="dropzone" id="dropzone" for="file-input">
+          <div class="upload-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </div>
+          <div class="main-text">Drop underwater footage or click to browse</div>
+          <div class="sub-text">MP4, MOV, AVI, MKV, WebM — coral reef survey clips</div>
+          <div class="filename" id="filename" style="display:none;"></div>
+          <input type="file" id="file-input" accept="video/*" hidden />
+        </label>
+      </div>
+
+      <div class="actions">
+        <button class="primary" id="analyze-btn" disabled>Run Analysis Pipeline</button>
+        <button class="ghost" id="reset-btn" style="display:none;">Clear</button>
+      </div>
+
+      <div class="loading-panel" id="loading-panel">
+        <div class="loading-title">
+          <div class="spinner"></div>
+          Analyzing Coral Video…
+        </div>
+        <div class="loading-shimmer"><span></span></div>
+        <div class="loading-stages" id="loading-stages">
+          <div class="loading-stage" data-ls="upload"><span class="ls-mark">○</span> Upload Complete</div>
+          <div class="loading-stage" data-ls="clahe"><span class="ls-mark">○</span> CLAHE Enhancement</div>
+          <div class="loading-stage" data-ls="yolo"><span class="ls-mark">○</span> YOLO Detection</div>
+          <div class="loading-stage" data-ls="byte"><span class="ls-mark">○</span> ByteTrack Tracking</div>
+          <div class="loading-stage" data-ls="lstm"><span class="ls-mark">○</span> Temporal Analysis</div>
+          <div class="loading-stage" data-ls="eigen"><span class="ls-mark">○</span> Explainability (EigenCAM)</div>
+          <div class="loading-stage" data-ls="report"><span class="ls-mark">○</span> Generating Coral Health Report…</div>
+        </div>
+      </div>
+
+      <div class="status" id="status" style="display:none;"></div>
+
+      <div class="error-banner" id="error-banner"></div>
+      <div class="warning-banner" id="warning-banner"></div>
+    </div>
+
+    <div id="results">
+      <div class="results-row">
+        <!-- Section 1: Prediction -->
+        <div class="panel card prediction-card">
+          <div class="card-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+            Classification Result
+          </div>
+
+          <div class="prediction-hero">
+            <div class="verdict-icon-wrap" id="verdict-icon-wrap">
+              <svg id="verdict-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"></svg>
+            </div>
+            <div class="verdict-main">
+              <div class="status-label">Coral Health Status</div>
+              <div class="verdict-label" id="verdict-label">—</div>
+            </div>
+          </div>
+
+          <div class="gauge-wrap">
+            <svg class="gauge-svg" viewBox="0 0 120 120">
+              <circle class="gauge-track" cx="60" cy="60" r="48"/>
+              <circle class="gauge-fill" id="gauge-fill" cx="60" cy="60" r="48"
+                stroke-dasharray="301.59" stroke-dashoffset="301.59"/>
+              <text x="60" y="58" text-anchor="middle" class="gauge-center" id="gauge-text" fill="var(--text)" font-size="20" font-weight="700">—</text>
+              <text x="60" y="74" text-anchor="middle" fill="var(--text-dim)" font-size="9" letter-spacing="1">CONF</text>
+            </svg>
+            <div class="gauge-meta">
+              <div class="gauge-title">Model Confidence</div>
+              <div class="gauge-pct" id="conf-value">—</div>
+            </div>
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat-item">
+              <div class="stat-key">Decision Margin</div>
+              <div class="stat-val" id="stat-margin">—</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-key">Representative Track</div>
+              <div class="stat-val" id="stat-track">—</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-key">Frames Analysed</div>
+              <div class="stat-val" id="stat-frames">—</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-key">Tracks Detected</div>
+              <div class="stat-val" id="stat-tracks">—</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-key">Sequence Length</div>
+              <div class="stat-val" id="stat-seq">—</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-key">Inference Time</div>
+              <div class="stat-val" id="stat-inference">—</div>
+            </div>
+          </div>
+
+          <div class="warning-banner" id="prediction-warning" style="margin-top:18px;"></div>
+        </div>
+
+        <!-- Section 2: Probabilities -->
+        <div class="panel card">
+          <div class="card-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+            Class Probabilities
+          </div>
+          <div class="prob-list" id="prob-list">
+            <div class="prob-row" data-class="Healthy">
+              <div class="prob-header">
+                <span class="prob-name"><span class="prob-dot" style="background:var(--healthy)"></span>Healthy</span>
+                <span class="prob-pct" id="prob-healthy">—</span>
+              </div>
+              <div class="prob-bar"><div class="prob-fill" id="prob-fill-healthy" style="background:var(--healthy)"></div></div>
+            </div>
+            <div class="prob-row" data-class="Bleached">
+              <div class="prob-header">
+                <span class="prob-name"><span class="prob-dot" style="background:var(--bleached)"></span>Bleached</span>
+                <span class="prob-pct" id="prob-bleached">—</span>
+              </div>
+              <div class="prob-bar"><div class="prob-fill" id="prob-fill-bleached" style="background:var(--bleached)"></div></div>
+            </div>
+            <div class="prob-row" data-class="Dead">
+              <div class="prob-header">
+                <span class="prob-name"><span class="prob-dot" style="background:var(--dead)"></span>Dead</span>
+                <span class="prob-pct" id="prob-dead">—</span>
+              </div>
+              <div class="prob-bar"><div class="prob-fill" id="prob-fill-dead" style="background:var(--dead)"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="results-row" style="grid-template-columns: 1fr;">
+        <!-- EigenCAM -->
+        <div class="panel card heatmap-card">
+          <div class="card-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12c2-4 6-8 10-8s8 4 10 8c-2 4-6 8-10 8s-8-4-10-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            Where the AI looked
+          </div>
+          <div class="viz-panel" id="heatmap-panel">
+            <div class="heatmap-loading" id="heatmap-loading">
+              <div class="spinner"></div>
+              <span>Building focus map…</span>
+            </div>
+            <div class="viz-empty" id="heatmap-empty" style="display:none;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 12c2-4 6-8 10-8s8 4 10 8c-2 4-6 8-10 8s-8-4-10-8z"/></svg>
+              <span>Focus map not available for this analysis.</span>
+            </div>
+            <img id="heatmap-img" alt="AI focus heatmap" style="display:none;" />
+          </div>
+          <div class="viz-caption">Warmer areas show where the AI looked most carefully on the coral.</div>
+        </div>
+      </div>
+
+      <!-- Temporal Attention -->
+      <div class="panel card attn-card" style="margin-bottom:20px;">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16l4-8 4 5 5-9"/></svg>
+          Temporal Attention Weights
+        </div>
+
+        <div class="attn-stats">
+          <div class="attn-stat">
+            <div class="attn-stat-label">Frames in Sequence</div>
+            <div class="attn-stat-val" id="attn-frame-count">—</div>
+          </div>
+          <div class="attn-stat">
+            <div class="attn-stat-label">Peak Attention Frame</div>
+            <div class="attn-stat-val" id="attn-peak-frame">—</div>
+          </div>
+          <div class="attn-stat">
+            <div class="attn-stat-label">Average Attention</div>
+            <div class="attn-stat-val" id="attn-average">—</div>
+          </div>
+          <div class="attn-stat">
+            <div class="attn-stat-label">Peak Weight</div>
+            <div class="attn-stat-val" id="attn-peak-weight">—</div>
+          </div>
+        </div>
+
+        <div class="chart-wrap">
+          <div class="chart" id="attn-chart"></div>
+          <div class="chart-x-labels">
+            <span>Frame 1</span>
+            <span>Sequence index →</span>
+            <span id="attn-last-frame">Frame —</span>
+          </div>
+        </div>
+
+        <div class="attn-legend">
+          <span><span class="legend-swatch"></span> Per-frame soft-attention weight</span>
+          <span><span class="legend-swatch peak"></span> Highest-attention frame</span>
+          <span>Hover bars for exact weight values</span>
+        </div>
+      </div>
+
+      <div class="results-row" style="grid-template-columns: 1fr;">
+        <!-- Coral Analytics -->
+        <div class="panel card">
+          <div class="card-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+            Coral Analytics
+          </div>
+          <div class="analytics-grid" id="analytics-grid"></div>
+        </div>
+      </div>
+
+      <div class="panel card research-block">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>
+          Analysis Summary
+        </div>
+        <div class="summary-text" id="analysis-summary"></div>
+        <div class="report-inline">
+          <button type="button" class="btn-sm" id="generate-report-btn" disabled>Download PDF report</button>
+        </div>
+      </div>
+
+      <div class="panel card research-block">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><circle cx="8" cy="14" r="2"/><circle cx="16" cy="10" r="2"/></svg>
+          Coral Health Assessment Timeline
+        </div>
+        <div class="timeline-header" id="assessment-meta"></div>
+        <div class="assessment-timeline" id="assessment-timeline"></div>
+        <div class="viz-caption" style="margin-top:12px;">Brighter dots mean the AI paid more attention to that frame.</div>
+      </div>
+    </div>
+
+    <div class="panel card research-block" id="session-history-panel" style="margin-top:24px;">
+      <div class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v5h5M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l3 3"/></svg>
+        Analysis Archive
+      </div>
+      <div class="history-toolbar">
+        <input type="search" class="history-search" id="history-search" placeholder="Search filename, prediction, or report ID…" aria-label="Search analysis archive" />
+        <button type="button" class="btn-sm" id="history-export-csv">Export CSV</button>
+        <button type="button" class="btn-sm" id="history-clear">Clear Archive</button>
+      </div>
+      <div class="history-table-wrap">
+        <table class="history-table" id="history-table">
+          <thead>
+            <tr>
+              <th data-sort="filename">Filename</th>
+              <th data-sort="predicted_class">Prediction</th>
+              <th data-sort="confidence">Confidence</th>
+              <th data-sort="date">Date</th>
+              <th data-sort="inference_time_sec">Processing</th>
+              <th data-sort="report_id">Report ID</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="history-tbody"></tbody>
+        </table>
+        <div class="history-empty" id="history-empty">No archived analyses. Complete a pipeline run to add entries to the analysis archive.</div>
+      </div>
+    </div>
+
+    <div class="demo-panel" id="demo-panel" style="display:none;">
+      <h4>Demo Mode</h4>
+      <div id="demo-panel-content"></div>
+      <p style="margin-top:12px;font-size:11px;color:var(--text-muted);font-family:inherit;">
+        Developed as a Spatio-Temporal Deep Learning Framework for Coral Reef Health Assessment.
+      </p>
+    </div>
+
+    <footer>Spatio-temporal coral reef health assessment · YOLOv8 · ByteTrack · Bi-LSTM · EigenCAM</footer>
+  </div>
+
+  <div class="tooltip" id="tooltip"></div>
+  <div class="lightbox" id="lightbox"><img alt="Enlarged view" /></div>
+
+  <div class="tour-overlay" id="tour-overlay">
+    <div class="tour-spotlight" id="tour-spotlight"></div>
+    <div class="tour-card" id="tour-card">
+      <h4 id="tour-title"></h4>
+      <p id="tour-text"></p>
+      <div class="tour-actions">
+        <button type="button" class="btn-header" id="tour-skip">Skip</button>
+        <button type="button" class="primary" id="tour-next" style="padding:10px 20px;font-size:13px;">Next</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script>
+    (function initBgVideo() {
+      const bg = document.getElementById('bg-video');
+      if (!bg) return;
+      bg.muted = true;
+      const tryPlay = () => { const p = bg.play(); if (p) p.catch(() => {}); };
+      tryPlay();
+      bg.addEventListener('canplay', tryPlay, { once: true });
+      ['click', 'touchstart', 'keydown', 'scroll'].forEach(evt =>
+        window.addEventListener(evt, tryPlay, { once: true, passive: true })
+      );
+    })();
+
+    const CLASS_COLORS = {
+      healthy:  getVar('--healthy'),
+      bleached: getVar('--bleached'),
+      dead:     getVar('--dead'),
+    };
+
+    const VERDICT_ICONS = {
+      healthy: '<path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="m9 12 2 2 4-4"/>',
+      bleached: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
+      dead: '<circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/>',
+    };
+
+    const ANALYTICS_FIELDS = [
+      { key: 'Frames Processed', id: 'frames_processed' },
+      { key: 'Tracks Detected', id: 'tracks_detected' },
+      { key: 'Representative Track', id: 'rep_track' },
+      { key: 'Avg Detection Confidence', id: 'avg_det_conf' },
+      { key: 'Max Detection Confidence', id: 'max_det_conf' },
+      { key: 'Min Detection Confidence', id: 'min_det_conf' },
+      { key: 'Avg Track Length', id: 'avg_track_len' },
+      { key: 'Longest Track', id: 'longest_track' },
+      { key: 'Shortest Track', id: 'shortest_track' },
+      { key: 'Processing FPS', id: 'processing_fps' },
+      { key: 'Inference Time', id: 'inference_time' },
+    ];
+
+    let modelsPresent = false;
+    let backendHealthy = false;
+    let selectedFile = null;
+    let lastInferenceMs = null;
+    let currentSession = null;
+    let selectedFrameIdx = null;
+    let pipelineTimer = null;
+    let historySortKey = 'date';
+    let historySortDir = -1;
+
+    const HISTORY_KEY = 'coral_session_history_v1';
+    const MODEL_VERSION = 'YOLOv8s + ByteTrack + Bi-LSTM Attention (lstm_attention_final.pt)';
+
+    function formatReportId(id) {
+      if (!id) return 'N/A';
+      return String(id).replace(/-/g, '').slice(0, 8).toUpperCase();
+    }
+
+    function computePeakFrameIdx(weights) {
+      if (!weights || !weights.length) return 0;
+      let peak = 0;
+      weights.forEach((w, i) => { if (w >= weights[peak]) peak = i; });
+      return peak;
+    }
+
+    function sessionToArchive(session) {
+      const copy = { ...session };
+      delete copy.heatmapSrc;
+      copy.report_id = copy.report_id || formatReportId(copy.id);
+      return copy;
+    }
+
+    function archiveToApiShape(entry) {
+      return {
+        predicted_class: entry.predicted_class,
+        confidence: entry.confidence,
+        confidence_margin: entry.confidence_margin,
+        class_probabilities: entry.class_probabilities,
+        tracks_analyzed: entry.tracks_analyzed,
+        representative_track: entry.representative_track,
+        frames_processed: entry.frames_processed,
+        sequence_length: entry.sequence_length,
+        inference_config: entry.inference_config,
+        track_summaries: entry.track_summaries,
+        frame_metrics: entry.frame_metrics,
+        attention_weights: entry.attention_weights,
+        low_confidence: entry.low_confidence,
+        warning: entry.warning,
+        eigencam_heatmap: null,
+      };
+    }
+
+    const LOADING_STAGE_IDS = ['upload', 'clahe', 'yolo', 'byte', 'lstm', 'eigen', 'report'];
+    let loadingStageTimer = null;
+
+    const TOUR_STEPS = [
+      { sel: '.upload-panel', title: 'Upload Footage', text: 'Drop or browse underwater coral survey video to begin analysis.' },
+      { sel: '.prediction-card', title: 'Prediction', text: 'View coral health status, confidence gauge, and decision metrics.' },
+      { sel: '.heatmap-card', title: 'Focus map', text: 'Shows which parts of the coral the AI looked at most carefully.' },
+      { sel: '.attn-card', title: 'Attention Chart', text: 'Shows which frames in the video mattered most.' },
+      { sel: '#analytics-grid', title: 'Analytics', text: 'Track statistics and processing metrics from inference outputs.' },
+      { sel: '#analysis-summary', title: 'Analysis Summary', text: 'A short plain-language summary of what the AI found in this video.' },
+      { sel: '#generate-report-btn', title: 'PDF Report', text: 'Download a short PDF report of this analysis.' },
+      { sel: '#assessment-timeline', title: 'Assessment Timeline', text: 'Frame-by-frame view of where attention was highest.' },
+    ];
+    let tourIndex = 0;
+
+    function setLoadingStage(idx, state) {
+      const id = LOADING_STAGE_IDS[idx];
+      const el = document.querySelector(`.loading-stage[data-ls="${id}"]`);
+      if (!el) return;
+      el.classList.remove('done', 'active');
+      if (state === 'done') {
+        el.classList.add('done');
+        el.querySelector('.ls-mark').textContent = '✓';
+      } else if (state === 'active') {
+        el.classList.add('active');
+        el.querySelector('.ls-mark').textContent = '›';
+      } else {
+        el.querySelector('.ls-mark').textContent = '○';
+      }
+    }
+
+    function resetLoadingStages() {
+      if (loadingStageTimer) clearInterval(loadingStageTimer);
+      loadingStageTimer = null;
+      LOADING_STAGE_IDS.forEach((_, i) => setLoadingStage(i, 'pending'));
+    }
+
+    function startLoadingStages() {
+      resetLoadingStages();
+      setLoadingStage(0, 'done');
+      let idx = 1;
+      setLoadingStage(idx, 'active');
+      loadingStageTimer = setInterval(() => {
+        if (idx >= LOADING_STAGE_IDS.length) return;
+        setLoadingStage(idx, 'done');
+        idx += 1;
+        if (idx < LOADING_STAGE_IDS.length) setLoadingStage(idx, 'active');
+        else clearInterval(loadingStageTimer);
+      }, 850);
+    }
+
+    function completeLoadingStages() {
+      if (loadingStageTimer) clearInterval(loadingStageTimer);
+      LOADING_STAGE_IDS.forEach((_, i) => setLoadingStage(i, 'done'));
+    }
+
+    function friendlyError(raw, status) {
+      const msg = (raw || '').toLowerCase();
+      if (status === 503 || msg.includes('model') || msg.includes('weights')) {
+        return 'AI models are not available on this server. Ensure model weights are installed under models/model/best.pt and models/lstm_attention_final.pt, then restart the backend.';
+      }
+      if (status === 413 || msg.includes('too large')) {
+        return 'The video file is too large. Try a shorter clip or reduce resolution. Maximum upload size is typically 100 MB.';
+      }
+      if (status === 400 && msg.includes('format')) {
+        return 'Unsupported video format. Please upload MP4, MOV, AVI, MKV, or WebM coral footage.';
+      }
+      if (msg.includes('no coral') || msg.includes('no detections') || msg.includes('stable track')) {
+        return 'No coral colonies with stable tracks were detected. Use a clip with a clearly visible coral colony, stable lighting, and minimal motion blur.';
+      }
+      if (msg.includes('no decodable') || msg.includes('could not be opened')) {
+        return 'The file could not be read as a video. Verify the file is not corrupted and try re-exporting as MP4.';
+      }
+      if (status === 500 || msg.includes('internal')) {
+        return 'Inference failed unexpectedly. Try a shorter, well-lit clip. If the problem persists, check the server logs.';
+      }
+      if (msg.includes('low confidence')) {
+        return 'The model returned a low-confidence result. Review the prediction and consider manual verification.';
+      }
+      if (status === 0 || msg.includes('failed to fetch') || msg.includes('network')) {
+        return 'Cannot reach the analysis backend. Confirm the server is running and refresh the page.';
+      }
+      return raw || 'Analysis could not be completed. Please try a different clip or check your connection.';
+    }
+
+    function updateDemoPanel() {
+      const panel = document.getElementById('demo-panel');
+      const el = document.getElementById('demo-panel-content');
+      const lines = [
+        `Project Version: v1.0.0 (Capstone)`,
+        `Backend Status: ${backendHealthy ? (modelsPresent ? 'Online · Models loaded' : 'Online · Models missing') : 'Offline'}`,
+        `Model Version: ${MODEL_VERSION}`,
+        `Inference Config: ${currentSession?.inference_config || 'Default (from environment)'}`,
+        `Processing Time: ${currentSession?.inference_time_sec != null ? currentSession.inference_time_sec.toFixed(2) + ' s' : 'N/A — run analysis'}`,
+        `Report ID: ${currentSession?.report_id || 'N/A'}`,
+        `Date & Time: ${new Date().toLocaleString()}`,
+      ];
+      el.innerHTML = lines.map(l => `<div>${l}</div>`).join('');
+      panel.style.display = 'block';
+    }
+
+    function runTour() {
+      tourIndex = 0;
+      document.getElementById('tour-overlay').classList.add('show');
+      showTourStep();
+    }
+
+    function showTourStep() {
+      const step = TOUR_STEPS[tourIndex];
+      const target = document.querySelector(step.sel);
+      const spotlight = document.getElementById('tour-spotlight');
+      const card = document.getElementById('tour-card');
+      if (!target) {
+        tourIndex += 1;
+        if (tourIndex < TOUR_STEPS.length) showTourStep();
+        else endTour();
+        return;
+      }
+      const r = target.getBoundingClientRect();
+      spotlight.style.top = (r.top - 8) + 'px';
+      spotlight.style.left = (r.left - 8) + 'px';
+      spotlight.style.width = (r.width + 16) + 'px';
+      spotlight.style.height = (r.height + 16) + 'px';
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.getElementById('tour-title').textContent = step.title;
+      document.getElementById('tour-text').textContent = step.text;
+      card.style.top = Math.min(r.bottom + 16, window.innerHeight - 200) + 'px';
+      card.style.left = Math.min(r.left, window.innerWidth - 380) + 'px';
+      document.getElementById('tour-next').textContent = tourIndex === TOUR_STEPS.length - 1 ? 'Done' : 'Next';
+    }
+
+    function endTour() {
+      document.getElementById('tour-overlay').classList.remove('show');
+    }
+
+    const PIPELINE_STAGES = [
+      { id: 'upload', name: 'Video Uploaded', desc: 'Footage acquired for analysis' },
+      { id: 'clahe', name: 'CLAHE Enhancement', desc: 'Underwater contrast normalization' },
+      { id: 'yolo', name: 'YOLOv8 Coral Detection', desc: 'Instance segmentation & detection' },
+      { id: 'byte', name: 'ByteTrack Tracking', desc: 'Multi-object temporal association' },
+      { id: 'lstm', name: 'Bi-LSTM + Attention', desc: 'Spatio-temporal classification' },
+      { id: 'eigen', name: 'EigenCAM', desc: 'Gradient-free activation mapping' },
+      { id: 'final', name: 'Final Prediction', desc: 'Aggregated health assessment' },
+    ];
+
+    function getVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    function colorForClass(cls) {
+      const key = (cls || '').toLowerCase();
+      return CLASS_COLORS[key] || getVar('--accent');
+    }
+
+    function fmtPct(val) {
+      if (val === null || val === undefined || Number.isNaN(val)) return '—';
+      const n = val <= 1 ? val * 100 : val;
+      return n.toFixed(1) + '%';
+    }
+
+    function fmtNum(val, decimals = 0) {
+      if (val === null || val === undefined || Number.isNaN(val)) return '—';
+      return decimals > 0 ? Number(val).toFixed(decimals) : String(Math.round(val));
+    }
+
+    function animateValue(el, end, duration, suffix, decimals) {
+      if (!el) return;
+      const start = 0;
+      const startTime = performance.now();
+      const isNum = typeof end === 'number' && !Number.isNaN(end);
+
+      if (!isNum) {
+        el.textContent = end ?? '—';
+        return;
+      }
+
+      function tick(now) {
+        const t = Math.min(1, (now - startTime) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        const current = start + (end - start) * eased;
+        if (decimals > 0) {
+          el.textContent = current.toFixed(decimals) + (suffix || '');
+        } else {
+          el.textContent = Math.round(current) + (suffix || '');
+        }
+        if (t < 1) requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    }
+
+    function setSysIndicator(el, state) {
+      el.classList.remove('warn', 'off');
+      if (state === 'warn') el.classList.add('warn');
+      else if (state === 'off') el.classList.add('off');
+    }
+
+    async function checkHealth() {
+      const badge = document.getElementById('backend-badge');
+      const badgeText = document.getElementById('backend-badge-text');
+      try {
+        const res = await fetch('/health');
+        const data = await res.json();
+        backendHealthy = res.ok && data.status === 'ok';
+        modelsPresent = Boolean(data.models_present);
+        if (backendHealthy && modelsPresent) {
+          badge.classList.remove('offline');
+          badgeText.textContent = '🟢 Backend Online';
+        } else if (backendHealthy) {
+          badge.classList.add('offline');
+          badgeText.textContent = '🟡 Models Missing';
+        } else {
+          badge.classList.add('offline');
+          badgeText.textContent = '🔴 Backend Offline';
+        }
+      } catch (_) {
+        backendHealthy = false;
+        modelsPresent = false;
+        badge.classList.add('offline');
+        badgeText.textContent = '🔴 Backend Offline';
+      }
+      updateSystemStatus();
+    }
+
+    function updateSystemStatus() {
+      // System Status panel removed — health badge still uses checkHealth()
+    }
+
+    function buildAnalyticsGrid() {
+      const grid = document.getElementById('analytics-grid');
+      grid.innerHTML = ANALYTICS_FIELDS.map(f =>
+        `<div class="analytics-item"><span class="a-key">${f.key}</span><span class="a-val" id="analytics-${f.id}">—</span></div>`
+      ).join('');
+    }
+
+    function initPipelineUI() {}
+    function setPipelineStage() {}
+    function resetPipeline() {}
+    function startPipelineAnimation() {}
+    function completePipeline() {}
+
+    function confidenceLabel(conf) {
+      if (conf === null) return 'unknown';
+      const pct = conf <= 1 ? conf * 100 : conf;
+      if (pct >= 75) return 'high';
+      if (pct >= 50) return 'moderate';
+      return 'low';
+    }
+
+    function trackDisplayId(repTrack) {
+      if (!repTrack) return 'N/A';
+      const m = String(repTrack).match(/(\d+)/);
+      return m ? '#' + m[1] : repTrack;
+    }
+
+    function generateSimpleSummary(data, inferenceSec) {
+      const parts = [];
+      const cls = data.predicted_class || 'Unknown';
+      const conf = typeof data.confidence === 'number' ? data.confidence : null;
+      const tracks = data.tracks_analyzed;
+      const weights = data.attention_weights || [];
+      const frames = data.frames_processed;
+      const seqLen = data.sequence_length || (weights.length || null);
+
+      parts.push(`The coral appears to be ${cls}.`);
+
+      if (conf !== null) {
+        const label = confidenceLabel(conf);
+        const pct = (conf <= 1 ? conf * 100 : conf).toFixed(0);
+        if (label === 'high') {
+          parts.push(`This result looks reliable — about ${pct}% sure.`);
+        } else if (label === 'moderate' || data.low_confidence) {
+          parts.push(`This result is only somewhat sure (${pct}%). A quick human check is a good idea.`);
+        } else {
+          parts.push(`This result is uncertain (${pct}% sure). Please check the video yourself.`);
+        }
+      }
+
+      if (tracks != null) {
+        parts.push(
+          tracks === 1
+            ? 'One coral was followed through the video.'
+            : `${tracks} corals were found; the clearest one was used for the result.`
+        );
+      }
+
+      if (weights.length) {
+        let peakIdx = 0;
+        weights.forEach((w, i) => { if (w >= weights[peakIdx]) peakIdx = i; });
+        const third = Math.floor(weights.length / 3) || 1;
+        const when = peakIdx < third ? 'near the start' : peakIdx < 2 * third ? 'in the middle' : 'near the end';
+        parts.push(`The AI paid most attention to frames ${when} of the clip.`);
+      } else if (seqLen != null) {
+        parts.push(`${seqLen} frames from the clip were used for this decision.`);
+      }
+
+      if (data.eigencam_heatmap) {
+        parts.push('A heatmap shows which parts of the coral mattered most for this decision.');
+      }
+
+      if (inferenceSec != null) {
+        parts.push(`Analysis finished in about ${Math.max(1, Math.round(inferenceSec))} seconds.`);
+      } else if (frames != null) {
+        parts.push(`${frames} frames from the video were processed.`);
+      }
+
+      if (data.warning && !data.low_confidence) {
+        parts.push('Extra review is recommended for this clip.');
+      }
+
+      return parts.slice(0, 6);
+    }
+
+    function renderAnalysisSummary(parts) {
+      const el = document.getElementById('analysis-summary');
+      if (!el) return;
+      el.innerHTML = parts.map(p => `<div class="summary-para">${p}</div>`).join('');
+    }
+
+    function renderInteractiveTimeline(session) {
+      const metrics = session.frame_metrics || [];
+      const weights = session.attention_weights || [];
+      const n = metrics.length || weights.length;
+      const header = document.getElementById('timeline-header-meta');
+      const pointsEl = document.getElementById('timeline-points');
+      const peakIdx = session.peakFrameIdx ?? 0;
+
+      if (!n) {
+        header.innerHTML = '<div class="timeline-meta"><div class="tl-label">Status</div><div class="tl-val">No sequence data</div></div>';
+        pointsEl.innerHTML = '';
+        return;
+      }
+
+      header.innerHTML = `
+        <div class="timeline-meta"><div class="tl-label">Peak Attention</div><div class="tl-val">Frame ${peakIdx + 1}</div></div>
+        <div class="timeline-meta"><div class="tl-label">Representative Track</div><div class="tl-val">${session.representative_track || 'N/A'}</div></div>
+        <div class="timeline-meta"><div class="tl-label">Sequence Confidence</div><div class="tl-val">${session.confidence != null ? fmtPct(session.confidence) : 'N/A'}</div></div>
+        <div class="timeline-meta"><div class="tl-label">Sequence Length</div><div class="tl-val">${n}</div></div>`;
+
+      document.getElementById('timeline-start').textContent = 'Frame 1';
+      document.getElementById('timeline-end').textContent = 'Frame ' + n;
+      document.getElementById('timeline-rail-fill').style.width = '100%';
+
+      pointsEl.innerHTML = '';
+      const maxShow = 60;
+      const step = n > maxShow ? Math.ceil(n / maxShow) : 1;
+
+      for (let i = 0; i < n; i += step) {
+        const m = metrics[i] || {};
+        const pt = document.createElement('div');
+        pt.className = 'timeline-point' + (i === peakIdx ? ' peak' : '') + (i === selectedFrameIdx ? ' selected' : '');
+        const pct = n > 1 ? i / (n - 1) : 0.5;
+        pt.style.left = n > 1 ? `calc(8px + (100% - 16px) * ${pct})` : '50%';
+        pt.dataset.idx = String(i);
+
+        const attn = m.attention_weight ?? weights[i];
+        const det = m.detection_confidence;
+        const tip = [
+          `Frame ${i + 1}`,
+          `Attention: ${attn != null ? Number(attn).toFixed(4) : 'N/A'}`,
+          `Prediction conf: ${session.confidence != null ? fmtPct(session.confidence) : 'N/A'}`,
+          `Track: ${session.representative_track || 'N/A'}`,
+          `Detection conf: ${det != null ? (det <= 1 ? (det * 100).toFixed(1) + '%' : det) : 'N/A'}`,
+        ].join('\n');
+
+        pt.addEventListener('mouseenter', (e) => showTooltip(e, tip.replace(/\n/g, ' · ')));
+        pt.addEventListener('mousemove', moveTooltip);
+        pt.addEventListener('mouseleave', hideTooltip);
+        pt.addEventListener('click', () => selectTimelineFrame(i));
+        pointsEl.appendChild(pt);
+      }
+    }
+
+    function selectTimelineFrame(idx) {
+      if (!currentSession) return;
+      selectedFrameIdx = idx;
+      renderInteractiveTimeline(currentSession);
+      highlightAttentionBar(idx);
+
+      document.getElementById('stat-frames').textContent = `Frame ${idx + 1} of ${currentSession.sequence_length || '—'}`;
+    }
+
+    function highlightAttentionBar(idx) {
+      document.querySelectorAll('#attn-chart .bar-col').forEach((col, i) => {
+        col.style.opacity = i === idx ? '1' : '0.35';
+      });
+    }
+
+    function renderAssessmentTimeline(session) {
+      const weights = session.attention_weights || [];
+      const n = weights.length;
+      const cls = session.predicted_class || '—';
+      const peakIdx = session.peakFrameIdx ?? 0;
+
+      document.getElementById('assessment-meta').innerHTML = `
+        <div class="timeline-meta"><div class="tl-label">Final Prediction</div><div class="tl-val">${cls}</div></div>
+        <div class="timeline-meta"><div class="tl-label">Attention Peak</div><div class="tl-val">Frame ${n ? peakIdx + 1 : '—'}</div></div>
+        <div class="timeline-meta"><div class="tl-label">Sequence Length</div><div class="tl-val">${n || '—'}</div></div>
+        <div class="timeline-meta"><div class="tl-label">Representative Track</div><div class="tl-val">${session.representative_track || 'N/A'}</div></div>`;
+
+      const container = document.getElementById('assessment-timeline');
+      container.innerHTML = '';
+      if (!n) {
+        container.textContent = 'No temporal data available.';
+        return;
+      }
+
+      const max = Math.max(...weights, 1e-9);
+      const maxDots = 80;
+      const step = n > maxDots ? Math.ceil(n / maxDots) : 1;
+
+      for (let i = 0; i < n; i += step) {
+        const w = weights[i];
+        const intensity = w / max;
+        const dot = document.createElement('div');
+        dot.className = 'assessment-dot' + (i === peakIdx ? ' peak' : '');
+        const alpha = 0.25 + intensity * 0.75;
+        dot.style.background = `rgba(34, 211, 238, ${alpha})`;
+        dot.style.borderColor = i === peakIdx ? 'var(--accent)' : 'rgba(255,255,255,0.15)';
+        if (i === peakIdx) dot.style.color = 'var(--accent)';
+        dot.title = `Frame ${i + 1}: attention ${w.toFixed(4)}`;
+        container.appendChild(dot);
+      }
+    }
+
+    function getHistory() {
+      try {
+        return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveHistory(entries) {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(entries));
+    }
+
+    function addHistoryEntry(session) {
+      const entries = getHistory();
+      entries.unshift(sessionToArchive(session));
+      if (entries.length > 100) entries.length = 100;
+      saveHistory(entries);
+      renderHistoryTable();
+    }
+
+    function viewArchiveEntry(id) {
+      const entry = getHistory().find(e => e.id === id);
+      if (!entry) return;
+      lastInferenceMs = (entry.inference_time_sec || 0) * 1000;
+      renderResults(archiveToApiShape(entry), entry);
+      resultsEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    async function downloadArchiveReport(id) {
+      const entry = getHistory().find(e => e.id === id);
+      if (!entry) return;
+      await generatePdfReport({ ...entry, heatmapSrc: null });
+    }
+
+    function renderHistoryTable() {
+      const q = (document.getElementById('history-search').value || '').toLowerCase();
+      let entries = getHistory().filter(e =>
+        !q || (e.filename || '').toLowerCase().includes(q) ||
+        (e.predicted_class || '').toLowerCase().includes(q) ||
+        (e.report_id || '').toLowerCase().includes(q) ||
+        formatReportId(e.id).toLowerCase().includes(q)
+      );
+
+      entries.sort((a, b) => {
+        let av = a[historySortKey];
+        let bv = b[historySortKey];
+        if (historySortKey === 'confidence' || historySortKey === 'inference_time_sec') {
+          av = Number(av) || 0;
+          bv = Number(bv) || 0;
+        }
+        if (av < bv) return -historySortDir;
+        if (av > bv) return historySortDir;
+        return 0;
+      });
+
+      const tbody = document.getElementById('history-tbody');
+      const empty = document.getElementById('history-empty');
+      const all = getHistory();
+
+      if (!all.length) {
+        tbody.innerHTML = '';
+        empty.style.display = 'block';
+        return;
+      }
+
+      empty.style.display = entries.length ? 'none' : 'block';
+      tbody.innerHTML = entries.map(e => {
+        const rid = e.report_id || formatReportId(e.id);
+        return `
+        <tr>
+          <td>${escapeHtml(e.filename || '—')}</td>
+          <td style="color:${colorForClass(e.predicted_class)}">${escapeHtml(e.predicted_class || '—')}</td>
+          <td>${e.confidence != null ? fmtPct(e.confidence) : '—'}</td>
+          <td>${escapeHtml(e.date || '—')} <span style="color:var(--text-muted)">${escapeHtml(e.time || '')}</span></td>
+          <td>${e.inference_time_sec != null ? Number(e.inference_time_sec).toFixed(2) + ' s' : '—'}</td>
+          <td class="report-id-cell">${escapeHtml(rid)}</td>
+          <td>
+            <div class="history-actions">
+              <button type="button" class="btn-sm history-view" data-id="${e.id}" aria-label="View analysis">View</button>
+              <button type="button" class="btn-sm history-report" data-id="${e.id}" aria-label="Download report PDF">Report</button>
+              <button type="button" class="btn-sm history-del" data-id="${e.id}" aria-label="Delete analysis">Delete</button>
+            </div>
+          </td>
+        </tr>`;
+      }).join('');
+
+      tbody.querySelectorAll('.history-view').forEach(btn => {
+        btn.addEventListener('click', () => viewArchiveEntry(btn.dataset.id));
+      });
+      tbody.querySelectorAll('.history-report').forEach(btn => {
+        btn.addEventListener('click', () => downloadArchiveReport(btn.dataset.id));
+      });
+      tbody.querySelectorAll('.history-del').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.id;
+          saveHistory(getHistory().filter(x => x.id !== id));
+          renderHistoryTable();
+        });
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function exportHistoryCsv() {
+      const entries = getHistory();
+      if (!entries.length) return;
+      const headers = ['report_id', 'filename', 'predicted_class', 'confidence', 'date', 'time', 'inference_time_sec', 'tracks_analyzed', 'representative_track'];
+      const rows = entries.map(e => headers.map(h => {
+        let v = e[h];
+        if (h === 'report_id') v = e.report_id || formatReportId(e.id);
+        const s = v == null ? '' : String(v);
+        return '"' + s.replace(/"/g, '""') + '"';
+      }).join(','));
+      const csv = [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'coral_analysis_archive.csv';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function chartToDataUrl(drawFn, w, h) {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      drawFn(c.getContext('2d'), w, h);
+      return c.toDataURL('image/png');
+    }
+
+    async function runReportWorkflow(session) {
+      const btn = document.getElementById('generate-report-btn');
+      const prev = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Preparing…';
+      try {
+        await generatePdfReport(session);
+      } finally {
+        btn.textContent = prev;
+        btn.disabled = false;
+      }
+    }
+
+    async function generatePdfReport(session) {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+      const margin = 48;
+      const pageW = doc.internal.pageSize.getWidth();
+      const pageH = doc.internal.pageSize.getHeight();
+      const reportId = session.report_id || formatReportId(session.id);
+      const generatedAt = new Date().toLocaleString();
+      let y = margin;
+
+      const ensureSpace = (need) => {
+        if (y + need > pageH - 56) { doc.addPage(); y = margin; }
+      };
+
+      const line = (text, size, bold) => {
+        doc.setFontSize(size);
+        doc.setFont('helvetica', bold ? 'bold' : 'normal');
+        doc.setTextColor(30, 41, 59);
+        const lines = doc.splitTextToSize(text, pageW - margin * 2);
+        lines.forEach(l => {
+          ensureSpace(size * 1.5);
+          doc.text(l, margin, y);
+          y += size * 1.35;
+        });
+      };
+
+      // Cover
+      doc.setFillColor(10, 18, 30);
+      doc.rect(0, 0, pageW, 240, 'F');
+      doc.setTextColor(34, 211, 238);
+      doc.setFontSize(22);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Coral Health Assessment Report', margin, 72);
+      doc.setFontSize(12);
+      doc.setTextColor(200, 210, 220);
+      doc.text('AI-powered Spatio-Temporal Coral Reef Health Assessment', margin, 98);
+      doc.text(session.filename || 'Analysis', margin, 122);
+      doc.text(`${session.date || ''} ${session.time || ''}`.trim(), margin, 140);
+      doc.setFontSize(10);
+      doc.text(`Report ID: ${reportId}`, margin, 158);
+      doc.text(`Generated: ${generatedAt}`, margin, 174);
+      y = 268;
+
+      line('Executive Summary', 14, true);
+      (session.decision_summary || []).forEach(p => line(p, 11, false));
+      y += 8;
+
+      line('Prediction Results', 14, true);
+      line(`Coral Health Prediction: ${session.predicted_class || '—'}`, 11, false);
+      line(`Confidence: ${session.confidence != null ? fmtPct(session.confidence) : 'N/A'}`, 11, false);
+      line(`Decision Margin: ${session.confidence_margin != null ? fmtPct(session.confidence_margin) : 'N/A'}`, 11, false);
+      line(`Inference Time: ${session.inference_time_sec != null ? session.inference_time_sec.toFixed(2) + ' s' : 'N/A'}`, 11, false);
+      line(`Frames Analysed: ${session.sequence_length ?? 'N/A'}`, 11, false);
+      line(`Tracks Analysed: ${session.tracks_analyzed ?? 'N/A'}`, 11, false);
+      line(`Representative Track: ${session.representative_track || 'N/A'}`, 11, false);
+      line(`Frames Processed: ${session.frames_processed ?? 'N/A'}`, 11, false);
+      y += 8;
+
+      line('Pipeline Summary', 14, true);
+      line(session.inference_config || 'YOLOv8 → ByteTrack → Bi-LSTM + Attention → EigenCAM', 11, false);
+      y += 8;
+
+      const probUrl = chartToDataUrl((ctx, w, h) => {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(0, 0, w, h);
+        const probs = session.class_probabilities || {};
+        const items = ['Healthy', 'Bleached', 'Dead'];
+        const colors = ['#34d399', '#fbbf24', '#94a3b8'];
+        items.forEach((k, i) => {
+          const v = probs[k] != null ? (probs[k] <= 1 ? probs[k] * 100 : probs[k]) : 0;
+          ctx.fillStyle = colors[i];
+          ctx.fillRect(40, 30 + i * 50, Math.max(2, v * 3), 28);
+          ctx.fillStyle = '#334155';
+          ctx.font = '14px sans-serif';
+          ctx.fillText(`${k}: ${v.toFixed(1)}%`, 40, 22 + i * 50);
+        });
+      }, 400, 200);
+
+      ensureSpace(160);
+      line('Prediction Probability Distribution', 12, true);
+      doc.addImage(probUrl, 'PNG', margin, y, 360, 120);
+      y += 140;
+
+      const weights = session.attention_weights || [];
+      if (weights.length) {
+        const attnUrl = chartToDataUrl((ctx, w, h) => {
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(0, 0, w, h);
+          const max = Math.max(...weights, 1e-9);
+          const barW = (w - 40) / weights.length;
+          weights.forEach((wv, i) => {
+            const bh = (wv / max) * (h - 40);
+            ctx.fillStyle = '#22d3ee';
+            ctx.fillRect(20 + i * barW, h - 20 - bh, Math.max(1, barW - 1), bh);
+          });
+        }, 500, 160);
+        ensureSpace(140);
+        line('Temporal Attention Weights', 12, true);
+        doc.addImage(attnUrl, 'PNG', margin, y, 400, 100);
+        y += 120;
+      }
+
+      if (session.heatmapSrc) {
+        ensureSpace(240);
+        line('EigenCAM Visualization', 12, true);
+        try {
+          doc.addImage(session.heatmapSrc, 'PNG', margin, y, 360, 200);
+          y += 220;
+        } catch (_) {
+          line('EigenCAM image could not be embedded.', 11, false);
+        }
+      } else {
+        line('EigenCAM: Not available for this analysis.', 11, false);
+      }
+
+      ensureSpace(80);
+      line('Analysis Summary', 14, true);
+      (session.decision_summary || []).forEach(p => line('• ' + p, 11, false));
+
+      y += 12;
+      line(`Model Version: ${MODEL_VERSION}`, 10, false);
+
+      const total = doc.internal.getNumberOfPages();
+      for (let i = 1; i <= total; i++) {
+        doc.setPage(i);
+        doc.setFontSize(9);
+        doc.setTextColor(100, 116, 139);
+        doc.text(`Report ID: ${reportId}  ·  Page ${i} of ${total}`, margin, pageH - 28);
+        doc.text('Coral Health Monitoring Platform · Marine AI Reef Observatory', margin, pageH - 16);
+      }
+
+      doc.save(`coral_assessment_${reportId}_${(session.filename || 'report').replace(/\.[^.]+$/, '')}.pdf`);
+    }
+
+    const fileInput   = document.getElementById('file-input');
+    const dropzone    = document.getElementById('dropzone');
+    const dropzoneFrame = document.getElementById('dropzone-frame');
+    const filenameEl  = document.getElementById('filename');
+    const analyzeBtn  = document.getElementById('analyze-btn');
+    const resetBtn    = document.getElementById('reset-btn');
+    const errorBanner = document.getElementById('error-banner');
+    const warningBanner = document.getElementById('warning-banner');
+    const resultsEl   = document.getElementById('results');
+    const kpiSection  = document.getElementById('kpi-section');
+    const tooltip     = document.getElementById('tooltip');
+    const lightbox    = document.getElementById('lightbox');
+
+    buildAnalyticsGrid();
+    initPipelineUI();
+    checkHealth();
+    renderHistoryTable();
+
+    document.getElementById('history-search').addEventListener('input', () => {
+      clearTimeout(window._historySearchTimer);
+      window._historySearchTimer = setTimeout(renderHistoryTable, 200);
+    });
+    document.getElementById('history-export-csv').addEventListener('click', exportHistoryCsv);
+    document.getElementById('history-clear').addEventListener('click', () => {
+      if (confirm('Clear the entire analysis archive? This cannot be undone.')) {
+        saveHistory([]);
+        renderHistoryTable();
+      }
+    });
+    document.querySelectorAll('#history-table th[data-sort]').forEach(th => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.sort;
+        if (historySortKey === key) historySortDir *= -1;
+        else { historySortKey = key; historySortDir = -1; }
+        renderHistoryTable();
+      });
+    });
+    document.getElementById('generate-report-btn').addEventListener('click', () => {
+      if (currentSession) runReportWorkflow(currentSession);
+    });
+    document.getElementById('tour-btn').addEventListener('click', runTour);
+    document.getElementById('tour-skip').addEventListener('click', endTour);
+    document.getElementById('tour-next').addEventListener('click', () => {
+      tourIndex += 1;
+      if (tourIndex >= TOUR_STEPS.length) endTour();
+      else showTourStep();
+    });
+    document.getElementById('demo-toggle').addEventListener('click', () => {
+      const panel = document.getElementById('demo-panel');
+      if (panel.style.display === 'block') panel.style.display = 'none';
+      else updateDemoPanel();
+    });
+
+    fileInput.addEventListener('change', (e) => setFile(e.target.files[0]));
+
+    ['dragenter', 'dragover'].forEach(evt =>
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.add('dragover');
+        dropzoneFrame.classList.add('dragover');
+      })
+    );
+    ['dragleave', 'drop'].forEach(evt =>
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('dragover');
+        dropzoneFrame.classList.remove('dragover');
+      })
+    );
+    dropzone.addEventListener('drop', (e) => {
+      const f = e.dataTransfer.files[0];
+      if (f) setFile(f);
+    });
+
+    function setFile(f) {
+      if (!f) return;
+      selectedFile = f;
+      filenameEl.textContent = f.name;
+      filenameEl.style.display = 'inline-block';
+      analyzeBtn.disabled = false;
+      resetBtn.style.display = 'inline-block';
+      hideError();
+    }
+
+    resetBtn.addEventListener('click', () => {
+      selectedFile = null;
+      fileInput.value = '';
+      filenameEl.textContent = '';
+      filenameEl.style.display = 'none';
+      analyzeBtn.disabled = true;
+      resetBtn.style.display = 'none';
+      resultsEl.classList.remove('show');
+      kpiSection.classList.remove('show');
+      document.getElementById('generate-report-btn').disabled = true;
+      currentSession = null;
+      selectedFrameIdx = null;
+      resetPipeline();
+      resetLoadingStages();
+      document.getElementById('loading-panel').classList.remove('show');
+      hideError();
+      hideWarning();
+      document.getElementById('prediction-warning').classList.remove('show');
+    });
+
+    analyzeBtn.addEventListener('click', async () => {
+      if (!selectedFile) return;
+      hideError();
+      hideWarning();
+      document.getElementById('prediction-warning').classList.remove('show');
+      resultsEl.classList.remove('show');
+      kpiSection.classList.remove('show');
+      document.getElementById('generate-report-btn').disabled = true;
+      setLoading(true);
+      showHeatmapLoading(true);
+      startPipelineAnimation();
+      startLoadingStages();
+
+      const form = new FormData();
+      form.append('video', selectedFile);
+      const t0 = performance.now();
+
+      try {
+        const res = await fetch('/predict', { method: 'POST', body: form });
+        lastInferenceMs = performance.now() - t0;
+
+        if (!res.ok) {
+          let msg = `Server returned ${res.status}`;
+          try { const j = await res.json(); if (j.error) msg = j.error; } catch (_) {}
+          throw Object.assign(new Error(msg), { httpStatus: res.status });
+        }
+        const data = await res.json();
+        renderResults(data);
+      } catch (err) {
+        showError(friendlyError(err.message, err.httpStatus));
+        showHeatmapLoading(false);
+        resetPipeline();
+        resetLoadingStages();
+      } finally {
+        setLoading(false);
+      }
+    });
+
+    function setLoading(on) {
+      document.getElementById('loading-panel').classList.toggle('show', on);
+      analyzeBtn.disabled = on || !selectedFile;
+      if (!on) completeLoadingStages();
+    }
+
+    function showError(msg) {
+      errorBanner.textContent = msg;
+      errorBanner.classList.add('show');
+    }
+    function hideError() { errorBanner.classList.remove('show'); }
+    function showWarning(msg) {
+      warningBanner.textContent = msg;
+      warningBanner.classList.add('show');
+    }
+    function hideWarning() { warningBanner.classList.remove('show'); }
+
+    function showHeatmapLoading(on) {
+      document.getElementById('heatmap-loading').classList.toggle('show', on);
+      if (on) {
+        document.getElementById('heatmap-img').style.display = 'none';
+        document.getElementById('heatmap-empty').style.display = 'none';
+      }
+    }
+
+    function setGauge(pct, color) {
+      const circumference = 2 * Math.PI * 48;
+      const fill = document.getElementById('gauge-fill');
+      const offset = circumference - (pct / 100) * circumference;
+      fill.style.stroke = color;
+      fill.style.strokeDasharray = circumference;
+      fill.style.strokeDashoffset = circumference;
+      requestAnimationFrame(() => {
+        fill.style.strokeDashoffset = offset;
+      });
+      document.getElementById('gauge-text').textContent = Math.round(pct);
+    }
+
+    function renderProbabilities(probs, predictedClass) {
+      const classes = ['Healthy', 'Bleached', 'Dead'];
+      classes.forEach(cls => {
+        const key = cls.toLowerCase();
+        const raw = probs && typeof probs[cls] === 'number' ? probs[cls] : null;
+        const pct = raw !== null ? (raw <= 1 ? raw * 100 : raw) : null;
+        const id = key;
+        document.getElementById('prob-' + id).textContent = pct !== null ? pct.toFixed(1) + '%' : '—';
+        const bar = document.getElementById('prob-fill-' + id);
+        bar.style.width = '0%';
+        if (pct !== null) {
+          requestAnimationFrame(() => { bar.style.width = Math.min(100, pct) + '%'; });
+        }
+      });
+    }
+
+    function renderKPIs(data, inferenceSec) {
+      const conf = typeof data.confidence === 'number' ? data.confidence : null;
+      const tracks = typeof data.tracks_analyzed === 'number' ? data.tracks_analyzed : null;
+      const seqLen = (data.attention_weights && data.attention_weights.length) ? data.attention_weights.length : null;
+
+      if (data.frames_processed != null) {
+        animateValue(document.getElementById('kpi-frames'), data.frames_processed, 900);
+        document.getElementById('kpi-frames-note').textContent = 'decoded from source video';
+      } else {
+        document.getElementById('kpi-frames').textContent = 'N/A';
+        document.getElementById('kpi-frames-note').textContent = 'not in API';
+      }
+
+      if (tracks !== null) {
+        animateValue(document.getElementById('kpi-tracks'), tracks, 900);
+      } else {
+        document.getElementById('kpi-tracks').textContent = '—';
+      }
+
+      if (conf !== null) {
+        const pct = conf <= 1 ? conf * 100 : conf;
+        animateValue(document.getElementById('kpi-confidence'), pct, 900, '%', 1);
+      } else {
+        document.getElementById('kpi-confidence').textContent = '—';
+      }
+
+      if (inferenceSec !== null) {
+        animateValue(document.getElementById('kpi-inference'), inferenceSec, 900, 's', 2);
+      } else {
+        document.getElementById('kpi-inference').textContent = '—';
+      }
+
+      kpiSection.classList.add('show');
+    }
+
+    function renderAnalytics(data, inferenceSec) {
+      const tracks = typeof data.tracks_analyzed === 'number' ? data.tracks_analyzed : null;
+      const repTrack = data.representative_track || null;
+      const summaries = data.track_summaries || [];
+      const lengths = summaries.map(s => s.track_length).filter(n => n != null);
+      const detAvgs = summaries.map(s => s.avg_detection_confidence).filter(n => n != null);
+      const detMaxs = summaries.map(s => s.max_detection_confidence).filter(n => n != null);
+      const detMins = summaries.map(s => s.min_detection_confidence).filter(n => n != null);
+
+      const avgLen = lengths.length ? lengths.reduce((a, b) => a + b, 0) / lengths.length : null;
+      const longest = lengths.length ? Math.max(...lengths) : null;
+      const shortest = lengths.length ? Math.min(...lengths) : null;
+      const avgDet = detAvgs.length ? detAvgs.reduce((a, b) => a + b, 0) / detAvgs.length : null;
+      const maxDet = detMaxs.length ? Math.max(...detMaxs) : null;
+      const minDet = detMins.length ? Math.min(...detMins) : null;
+      const fps = (data.frames_processed && inferenceSec) ? (data.frames_processed / inferenceSec) : null;
+
+      const values = {
+        frames_processed: data.frames_processed != null ? String(data.frames_processed) : 'N/A',
+        tracks_detected: tracks !== null ? String(tracks) : 'N/A',
+        rep_track: repTrack || 'N/A',
+        avg_det_conf: avgDet != null ? fmtPct(avgDet) : 'N/A',
+        max_det_conf: maxDet != null ? fmtPct(maxDet) : 'N/A',
+        min_det_conf: minDet != null ? fmtPct(minDet) : 'N/A',
+        avg_track_len: avgLen != null ? avgLen.toFixed(1) : 'N/A',
+        longest_track: longest != null ? String(longest) : 'N/A',
+        shortest_track: shortest != null ? String(shortest) : 'N/A',
+        processing_fps: fps != null ? fps.toFixed(1) : 'N/A',
+        inference_time: inferenceSec !== null ? inferenceSec.toFixed(2) + ' s' : 'N/A',
+      };
+
+      ANALYTICS_FIELDS.forEach(f => {
+        const el = document.getElementById('analytics-' + f.id);
+        if (el) el.textContent = values[f.id];
+      });
+    }
+
+    function renderResults(data, archivedEntry = null) {
+      const cls = data.predicted_class ?? '—';
+      const conf = typeof data.confidence === 'number' ? data.confidence : null;
+      const color = colorForClass(cls);
+      const inferenceSec = lastInferenceMs !== null ? lastInferenceMs / 1000 : null;
+
+      const clsKey = (cls || '').toLowerCase();
+      document.getElementById('verdict-label').textContent = cls;
+      document.getElementById('verdict-label').style.color = color;
+      document.getElementById('verdict-icon-wrap').style.borderColor = color;
+      document.getElementById('verdict-icon-wrap').style.color = color;
+      document.getElementById('verdict-icon').innerHTML = VERDICT_ICONS[clsKey] || VERDICT_ICONS.healthy;
+
+      let pct = 0;
+      if (conf !== null) pct = conf <= 1 ? conf * 100 : conf;
+      pct = Math.max(0, Math.min(100, pct));
+      document.getElementById('conf-value').textContent = pct.toFixed(1) + '%';
+      document.getElementById('conf-value').style.color = color;
+      setGauge(pct, color);
+
+      const margin = typeof data.confidence_margin === 'number' ? data.confidence_margin : null;
+      const tracks = typeof data.tracks_analyzed === 'number' ? data.tracks_analyzed : null;
+      const repTrack = data.representative_track || null;
+      const weights = data.attention_weights || [];
+      const seqLen = data.sequence_length ?? (weights.length > 0 ? weights.length : null);
+
+      document.getElementById('stat-margin').textContent = margin !== null ? fmtPct(margin) : '—';
+      document.getElementById('stat-track').textContent = repTrack || '—';
+      document.getElementById('stat-frames').textContent = seqLen !== null ? String(seqLen) : '—';
+      document.getElementById('stat-tracks').textContent = tracks !== null ? String(tracks) : '—';
+      document.getElementById('stat-seq').textContent = seqLen !== null ? String(seqLen) : '—';
+      document.getElementById('stat-inference').textContent = inferenceSec !== null ? inferenceSec.toFixed(2) + ' s' : '—';
+
+      const predWarning = document.getElementById('prediction-warning');
+      if (data.warning) {
+        predWarning.textContent = data.warning;
+        predWarning.classList.add('show');
+      } else if (data.low_confidence) {
+        predWarning.textContent = 'Low confidence prediction – additional inspection recommended.';
+        predWarning.classList.add('show');
+      } else {
+        predWarning.classList.remove('show');
+      }
+
+      hideWarning();
+
+      renderProbabilities(data.class_probabilities, cls);
+      renderKPIs(data, inferenceSec);
+      renderAnalytics(data, inferenceSec);
+
+      showHeatmapLoading(false);
+      const img = document.getElementById('heatmap-img');
+      const empty = document.getElementById('heatmap-empty');
+      if (data.eigencam_heatmap) {
+        const src = data.eigencam_heatmap.startsWith('data:')
+          ? data.eigencam_heatmap
+          : 'data:image/png;base64,' + data.eigencam_heatmap;
+        img.src = src;
+        img.style.display = 'block';
+        empty.style.display = 'none';
+        img.onclick = () => openLightbox(src);
+      } else {
+        img.style.display = 'none';
+        empty.style.display = 'flex';
+      }
+
+      renderAttention(weights);
+
+      completePipeline();
+      completeLoadingStages();
+
+      const now = archivedEntry ? { date: archivedEntry.date, time: archivedEntry.time } : null;
+      const weightsArr = data.attention_weights || [];
+      let peakFrameIdx = computePeakFrameIdx(weightsArr);
+
+      let heatmapSrc = null;
+      if (data.eigencam_heatmap) {
+        heatmapSrc = data.eigencam_heatmap.startsWith('data:')
+          ? data.eigencam_heatmap
+          : 'data:image/png;base64,' + data.eigencam_heatmap;
+      }
+
+      const decisionSummary = generateSimpleSummary(
+        archivedEntry ? { ...archivedEntry, ...data } : data,
+        inferenceSec ?? archivedEntry?.inference_time_sec ?? null
+      );
+
+      if (archivedEntry) {
+        currentSession = {
+          ...archivedEntry,
+          heatmapSrc: archivedEntry.heatmapSrc || heatmapSrc,
+          peakFrameIdx: archivedEntry.peakFrameIdx ?? peakFrameIdx,
+          decision_summary: decisionSummary,
+          insights: decisionSummary,
+        };
+      } else {
+        const sessionId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+        const ts = new Date();
+        currentSession = {
+          id: sessionId,
+          report_id: formatReportId(sessionId),
+          filename: selectedFile ? selectedFile.name : 'unknown',
+          predicted_class: cls,
+          confidence: conf,
+          confidence_margin: margin,
+          class_probabilities: data.class_probabilities,
+          tracks_analyzed: tracks,
+          representative_track: repTrack,
+          frames_processed: data.frames_processed,
+          sequence_length: seqLen,
+          attention_weights: weightsArr,
+          frame_metrics: data.frame_metrics || [],
+          track_summaries: data.track_summaries || [],
+          inference_time_sec: inferenceSec,
+          inference_config: data.inference_config,
+          low_confidence: data.low_confidence,
+          warning: data.warning,
+          heatmapSrc,
+          peakFrameIdx,
+          decision_summary: decisionSummary,
+          insights: decisionSummary,
+          date: ts.toLocaleDateString(),
+          time: ts.toLocaleTimeString(),
+        };
+      }
+
+      selectedFrameIdx = null;
+      renderAnalysisSummary(decisionSummary);
+      renderAssessmentTimeline(currentSession);
+      document.getElementById('generate-report-btn').disabled = false;
+      if (!archivedEntry) addHistoryEntry(currentSession);
+      if (document.getElementById('demo-panel').style.display !== 'none') updateDemoPanel();
+
+      document.querySelectorAll('#results .panel.card').forEach((el, i) => {
+        el.classList.add('reveal-in');
+        el.style.animationDelay = (i * 0.06) + 's';
+      });
+
+      resultsEl.classList.add('show');
+      resultsEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function renderAttention(weights) {
+      const chart = document.getElementById('attn-chart');
+      chart.innerHTML = '';
+
+      if (!weights.length) {
+        chart.innerHTML = '<div style="color:var(--text-dim);font-size:14px;padding:12px;">No attention weights returned.</div>';
+        document.getElementById('attn-frame-count').textContent = '—';
+        document.getElementById('attn-peak-frame').textContent = '—';
+        document.getElementById('attn-average').textContent = '—';
+        document.getElementById('attn-peak-weight').textContent = '—';
+        document.getElementById('attn-last-frame').textContent = 'Frame —';
+        return;
+      }
+
+      const max = Math.max(...weights);
+      const avg = weights.reduce((a, b) => a + b, 0) / weights.length;
+      let peakIdx = 0;
+      weights.forEach((w, i) => { if (w >= weights[peakIdx]) peakIdx = i; });
+
+      document.getElementById('attn-frame-count').textContent = String(weights.length);
+      document.getElementById('attn-peak-frame').textContent = 'Frame ' + (peakIdx + 1);
+      document.getElementById('attn-average').textContent = avg.toFixed(4);
+      document.getElementById('attn-peak-weight').textContent = max.toFixed(4);
+      document.getElementById('attn-last-frame').textContent = 'Frame ' + weights.length;
+
+      weights.forEach((w, i) => {
+        const col = document.createElement('div');
+        col.className = 'bar-col' + (i === peakIdx ? ' peak' : '');
+        const bar = document.createElement('div');
+        bar.className = 'bar';
+        const h = Math.max(2, (w / max) * 100);
+        bar.style.height = '0%';
+        col.appendChild(bar);
+        chart.appendChild(col);
+
+        const frameNum = i + 1;
+        col.addEventListener('mouseenter', (e) => showTooltip(e, `Frame ${frameNum}: ${w.toFixed(4)}`));
+        col.addEventListener('mousemove', moveTooltip);
+        col.addEventListener('mouseleave', hideTooltip);
+
+        requestAnimationFrame(() => { bar.style.height = h + '%'; });
+      });
+      chart.querySelectorAll('.bar-col').forEach(col => { col.style.opacity = '1'; });
+    }
+
+    function showTooltip(e, text) {
+      tooltip.textContent = text;
+      tooltip.classList.add('show');
+      moveTooltip(e);
+    }
+
+    function moveTooltip(e) {
+      tooltip.style.left = (e.clientX + 14) + 'px';
+      tooltip.style.top = (e.clientY - 10) + 'px';
+    }
+
+    function hideTooltip() {
+      tooltip.classList.remove('show');
+    }
+
+    function openLightbox(src) {
+      lightbox.querySelector('img').src = src;
+      lightbox.classList.add('show');
+    }
+
+    lightbox.addEventListener('click', () => lightbox.classList.remove('show'));
+  </script>
+</body>
+</html>

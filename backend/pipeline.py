@@ -21,7 +21,6 @@ import torch
 import torch.nn as nn
 from ultralytics import YOLO
 from pytorch_grad_cam import EigenCAM
-from pytorch_grad_cam.utils.image import show_cam_on_image
 
 from inference_config import InferenceConfig
 
@@ -121,13 +120,25 @@ class YOLOWrapper(nn.Module):
 
 
 def _get_eigencam(eigen_cam, crop_rgb):
+    """Localized EigenCAM overlay on the detected coral crop only."""
+    import sys
+
+    repo_root = Path(__file__).resolve().parents[1]
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+    from src.explainability.eigencam_localized import normalize_cam, overlay_cam_on_image
+
     h, w = crop_rgb.shape[:2]
     resized = cv2.resize(crop_rgb, (640, 640))
-    crop_float = resized.astype(np.float32) / 255.0
     tensor = torch.from_numpy(resized.transpose(2, 0, 1)).float().unsqueeze(0) / 255.0
-    grayscale = eigen_cam(input_tensor=tensor)[0]
-    overlay_640 = show_cam_on_image(crop_float, grayscale, use_rgb=True)
-    return cv2.resize(overlay_640, (w, h))
+    raw = eigen_cam(input_tensor=tensor)[0]
+    cam_640 = normalize_cam(raw, low_pct=8.0, high_pct=90.0, activation_pct=62.0)
+    cam_640 = cv2.GaussianBlur(cam_640, (5, 5), 0)
+    peak = cam_640.max()
+    if peak > 0:
+        cam_640 = cam_640 / peak
+    cam = cv2.resize(cam_640, (w, h), interpolation=cv2.INTER_LINEAR)
+    return overlay_cam_on_image(crop_rgb, cam, alpha=0.40)
 
 
 def _extract_frames(video_path, config: InferenceConfig, max_frames=MAX_FRAMES_DEFAULT):
@@ -417,6 +428,50 @@ def _is_low_confidence(confidence, margin):
     return confidence < LOW_CONF_THRESHOLD or margin < LOW_MARGIN_THRESHOLD
 
 
+def _approx_frame_metrics(track_frames, attention_weights, config: InferenceConfig):
+    """Align per-frame detection confidences with attention weights for the UI timeline."""
+    if not attention_weights:
+        return []
+    frames = (
+        _smooth_track_frames(track_frames)
+        if config.use_temporal_smoothing
+        else list(track_frames)
+    )
+    n = len(attention_weights)
+    tail = frames[-max(n, SEQ_LEN):]
+    if len(tail) > n:
+        tail = tail[-n:]
+    metrics = []
+    for i, w in enumerate(attention_weights):
+        if i < len(tail):
+            f = tail[i]
+            metrics.append({
+                "sequence_index": i + 1,
+                "video_frame": f.get("frame"),
+                "detection_confidence": f["conf"],
+                "attention_weight": float(w),
+            })
+        else:
+            metrics.append({
+                "sequence_index": i + 1,
+                "video_frame": None,
+                "detection_confidence": None,
+                "attention_weight": float(w),
+            })
+    return metrics
+
+
+def _track_detection_stats(track_frames):
+    confs = [f["conf"] for f in track_frames]
+    if not confs:
+        return None, None, None
+    return (
+        round(float(np.mean(confs)), 4),
+        round(float(max(confs)), 4),
+        round(float(min(confs)), 4),
+    )
+
+
 _yolo_model = None
 _lstm_model = None
 _eigen_cam = None
@@ -434,7 +489,7 @@ def _get_models():
         yolo_nn = _yolo_model.model
         yolo_nn.eval()
         wrapped = YOLOWrapper(yolo_nn)
-        target_layers = [yolo_nn.model[8]]
+        target_layers = [yolo_nn.model[7]]
         _eigen_cam = EigenCAM(wrapped, target_layers)
         logger.info("Loaded YOLO weights from %s", YOLO_WEIGHTS)
     if _lstm_model is None:
@@ -511,6 +566,27 @@ def run_pipeline_with_config(video_path, config: InferenceConfig, skip_eigencam:
 
     class_probabilities = {CLASSES[i]: float(global_agg[i]) for i in range(NUM_CLASSES)}
 
+    track_summaries = []
+    track_lengths = []
+    for tr in track_results:
+        tid = tr["coral_id"]
+        avg_det, max_det, min_det = _track_detection_stats(sequences[tid])
+        track_lengths.append(tr["length"])
+        track_summaries.append({
+            "coral_id": tid,
+            "track_length": tr["length"],
+            "quality_score": round(float(tr["quality"]), 4),
+            "predicted_class": CLASSES[tr["pred_idx"]],
+            "confidence": tr["confidence"],
+            "margin": tr["margin"],
+            "avg_detection_confidence": avg_det,
+            "max_detection_confidence": max_det,
+            "min_detection_confidence": min_det,
+        })
+
+    rep_track_frames = sequences[rep_coral_id]
+    frame_metrics = _approx_frame_metrics(rep_track_frames, attention_weights, config)
+
     return {
         "predicted_class": predicted_class,
         "confidence": confidence,
@@ -520,7 +596,11 @@ def run_pipeline_with_config(video_path, config: InferenceConfig, skip_eigencam:
         "warning": warning,
         "tracks_analyzed": len(track_results),
         "representative_track": rep_coral_id,
+        "frames_processed": len(frames),
+        "sequence_length": len(attention_weights),
         "inference_config": config.label(),
+        "track_summaries": track_summaries,
+        "frame_metrics": frame_metrics,
         "eigencam_heatmap_base64": eigencam_b64,
         "attention_weights": attention_weights,
     }

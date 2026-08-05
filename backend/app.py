@@ -76,8 +76,13 @@ def health():
 
 
 @app.route("/")
-def index():
-    return send_from_directory(app.static_folder, "index.html")
+def landing():
+    return send_from_directory(app.static_folder, "landing.html")
+
+
+@app.route("/dashboard")
+def dashboard():
+    return send_from_directory(app.static_folder, "dashboard.html")
 
 
 @app.route("/predict", methods=["POST"])
@@ -135,6 +140,11 @@ def predict():
             "warning": result["warning"],
             "tracks_analyzed": result["tracks_analyzed"],
             "representative_track": result["representative_track"],
+            "frames_processed": result.get("frames_processed"),
+            "sequence_length": result.get("sequence_length"),
+            "inference_config": result.get("inference_config"),
+            "track_summaries": result.get("track_summaries"),
+            "frame_metrics": result.get("frame_metrics"),
             "eigencam_heatmap": result["eigencam_heatmap_base64"],
             "attention_weights": result["attention_weights"],
             "status": "ok",
@@ -165,7 +175,10 @@ def predict():
         }), 500
     finally:
         if tmp_path and os.path.exists(tmp_path):
-            os.remove(tmp_path)
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                logger.warning("Could not remove temp upload %s", tmp_path, exc_info=True)
 
 
 if __name__ == "__main__":
