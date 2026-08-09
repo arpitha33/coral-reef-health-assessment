@@ -1,0 +1,8 @@
+{
+  "buildCommand": "bash vercel-build.sh",
+  "outputDirectory": "vercel_output",
+  "rewrites": [
+    { "source": "/", "destination": "/static/landing.html" },
+    { "source": "/dashboard", "destination": "/static/dashboard.html" }
+  ]
+}

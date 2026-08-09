@@ -1744,9 +1744,20 @@
         </label>
       </div>
 
-      <div class="actions">
+      <div class="actions" id="upload-actions">
         <button class="primary" id="analyze-btn" disabled>Run Analysis Pipeline</button>
         <button class="ghost" id="reset-btn" style="display:none;">Clear</button>
+      </div>
+
+      <div id="showcase-panel" style="display:none;">
+        <div class="warning-banner show">
+          This is a public showcase build with no live backend attached. Upload a coral video locally to run the full AI pipeline. Select a class below to view a real, pre-generated result captured from that same pipeline.
+        </div>
+        <div class="actions" style="margin-top:12px;">
+          <button class="primary" type="button" id="showcase-healthy" data-cls="healthy">View Healthy demo</button>
+          <button class="primary" type="button" id="showcase-bleached" data-cls="bleached">View Bleached demo</button>
+          <button class="primary" type="button" id="showcase-dead" data-cls="dead">View Dead demo</button>
+        </div>
       </div>
 
       <div class="loading-panel" id="loading-panel">
@@ -2043,7 +2054,7 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <script src="/config.js"></script>
+  <script src="/static/config.js"></script>
   <script>
     (function initBgVideo() {
       const bg = document.getElementById('bg-video');
@@ -2509,6 +2520,16 @@
     async function checkHealth() {
       const badge = document.getElementById('backend-badge');
       const badgeText = document.getElementById('backend-badge-text');
+      if (window.CORAL_DEMO_MODE) {
+        // Public showcase build: there is no live backend to reach, so don't
+        // attempt the call at all (avoids a doomed fetch / console error).
+        backendHealthy = false;
+        modelsPresent = false;
+        badge.classList.add('offline');
+        badgeText.textContent = '📦 Public Demo · Pre-generated Results';
+        updateSystemStatus();
+        return;
+      }
       try {
         const res = await fetch((window.CORAL_API_BASE || '') + '/health');
         const data = await res.json();
@@ -2535,6 +2556,48 @@
 
     function updateSystemStatus() {
       // System Status panel removed — health badge still uses checkHealth()
+    }
+
+    // ---- Public showcase mode (no live backend) ----
+    // Active only when static/config.js sets window.CORAL_DEMO_MODE = true,
+    // which happens only in the Vercel-built static deployment; local
+    // `python app.py` usage is unaffected (flag stays undefined).
+    const DEMO_RESULTS = {
+      healthy:  { path: '/demo-results/healthy.json',  filename: 'Healthy demo (pre-generated)' },
+      bleached: { path: '/demo-results/bleached.json', filename: 'Bleached demo (pre-generated)' },
+      dead:     { path: '/demo-results/dead.json',     filename: 'Dead demo (pre-generated)' },
+    };
+
+    async function loadShowcaseResult(clsKey) {
+      const entry = DEMO_RESULTS[clsKey];
+      if (!entry) return;
+      hideError();
+      hideWarning();
+      document.getElementById('prediction-warning').classList.remove('show');
+      try {
+        const res = await fetch(entry.path);
+        if (!res.ok) throw new Error(`Could not load demo result (HTTP ${res.status})`);
+        const data = await res.json();
+        // Real end-to-end runtime captured when this result was generated
+        // locally, not a live measurement of this click.
+        lastInferenceMs = (data.demo_meta && data.demo_meta.captured_runtime_s != null)
+          ? data.demo_meta.captured_runtime_s * 1000
+          : null;
+        selectedFile = { name: entry.filename };
+        renderResults(data);
+      } catch (err) {
+        showError('Could not load the pre-generated demo result: ' + err.message);
+      }
+    }
+
+    function initPublicShowcaseMode() {
+      if (!window.CORAL_DEMO_MODE) return;
+      dropzoneFrame.style.display = 'none';
+      document.getElementById('upload-actions').style.display = 'none';
+      document.getElementById('showcase-panel').style.display = 'block';
+      document.getElementById('showcase-healthy').addEventListener('click', () => loadShowcaseResult('healthy'));
+      document.getElementById('showcase-bleached').addEventListener('click', () => loadShowcaseResult('bleached'));
+      document.getElementById('showcase-dead').addEventListener('click', () => loadShowcaseResult('dead'));
     }
 
     function buildAnalyticsGrid() {
@@ -3029,6 +3092,7 @@
     buildAnalyticsGrid();
     initPipelineUI();
     checkHealth();
+    initPublicShowcaseMode();
     renderHistoryTable();
 
     document.getElementById('history-search').addEventListener('input', () => {
