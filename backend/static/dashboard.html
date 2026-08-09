@@ -2043,6 +2043,7 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="/config.js"></script>
   <script>
     (function initBgVideo() {
       const bg = document.getElementById('bg-video');
@@ -2509,7 +2510,7 @@
       const badge = document.getElementById('backend-badge');
       const badgeText = document.getElementById('backend-badge-text');
       try {
-        const res = await fetch('/health');
+        const res = await fetch((window.CORAL_API_BASE || '') + '/health');
         const data = await res.json();
         backendHealthy = res.ok && data.status === 'ok';
         modelsPresent = Boolean(data.models_present);
@@ -3135,7 +3136,7 @@
       const t0 = performance.now();
 
       try {
-        const res = await fetch('/predict', { method: 'POST', body: form });
+        const res = await fetch((window.CORAL_API_BASE || '') + '/predict', { method: 'POST', body: form });
         lastInferenceMs = performance.now() - t0;
 
         if (!res.ok) {
