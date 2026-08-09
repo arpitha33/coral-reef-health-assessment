@@ -27,13 +27,15 @@ class InferenceConfig:
     use_clahe: bool = False
     use_temporal_smoothing: bool = True
     use_sliding_windows: bool = True
-    track_selection: str = "quality"  # "quality" | "longest"
+    track_selection: str = "quality"  # "quality" | "longest" | "composite"
     multi_track_aggregation: bool = False
     filter_tiny_boxes: bool = True  # Phase 1 — always on in production
 
     def __post_init__(self):
-        if self.track_selection not in ("quality", "longest"):
-            raise ValueError(f"track_selection must be 'quality' or 'longest', got {self.track_selection!r}")
+        if self.track_selection not in ("quality", "longest", "composite"):
+            raise ValueError(
+                f"track_selection must be 'quality', 'longest', or 'composite', got {self.track_selection!r}"
+            )
 
     @classmethod
     def baseline_main(cls) -> "InferenceConfig":
@@ -51,12 +53,22 @@ class InferenceConfig:
     def production_defaults(cls) -> "InferenceConfig":
         """
         Demo defaults after benchmark + codebase evidence (see benchmark_inference.py).
+
+        track_selection="composite" (see pipeline._composite_track_score) replaced
+        "quality": "quality" only looks at detection-side stats (length, detection
+        confidence, class-majority fraction) and never considers the LSTM's own
+        classification confidence -- the number actually shown to the user. This
+        let it pick a track the model was less sure about over one it was more
+        confident in. Verified via regression check across 5 videos (Bleached and
+        Dead, single- and multi-track): two corrected mispredictions/low-confidence
+        results (demo_bleached_video107.mp4 0.501->0.637, demo_dead_video88.mp4
+        Healthy@0.49 misprediction -> Dead@0.91), zero regressions on the rest.
         """
         return cls(
             use_clahe=False,
             use_temporal_smoothing=True,
             use_sliding_windows=True,
-            track_selection="quality",
+            track_selection="composite",
             multi_track_aggregation=False,
             filter_tiny_boxes=True,
         )
@@ -69,7 +81,7 @@ class InferenceConfig:
             use_clahe=_env_bool("CORAL_CLAHE", defaults.use_clahe),
             use_temporal_smoothing=_env_bool("CORAL_SMOOTHING", defaults.use_temporal_smoothing),
             use_sliding_windows=_env_bool("CORAL_SLIDING_WINDOWS", defaults.use_sliding_windows),
-            track_selection=track if track in ("quality", "longest") else defaults.track_selection,
+            track_selection=track if track in ("quality", "longest", "composite") else defaults.track_selection,
             multi_track_aggregation=_env_bool("CORAL_MULTI_TRACK", defaults.multi_track_aggregation),
             filter_tiny_boxes=True,
         )

@@ -21,6 +21,9 @@
       --bleached: #fbbf24;
       --dead: #94a3b8;
       --success: #4ade80;
+      --risk-low: #34d399;
+      --risk-moderate: #fbbf24;
+      --risk-high: #f87171;
       --radius: 14px;
       --radius-sm: 10px;
       --shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
@@ -455,6 +458,142 @@
 
     .error-banner.show,
     .warning-banner.show { display: block; }
+
+    .success-banner {
+      display: none;
+      margin-top: 18px;
+      padding: 14px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 14px;
+      line-height: 1.45;
+      background: rgba(74, 222, 128, 0.1);
+      border: 1px solid rgba(74, 222, 128, 0.35);
+      color: #bbf7d0;
+    }
+
+    .success-banner.show { display: block; animation: fadeUp 0.3s ease; }
+
+    /* ---- Marine Conservation Advisory ---- */
+    .advisory-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .advisory-risk { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    .risk-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      border: 1px solid transparent;
+    }
+
+    .risk-badge::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 6px currentColor;
+    }
+
+    .risk-badge.risk-low {
+      color: var(--risk-low);
+      background: rgba(52, 211, 153, 0.12);
+      border-color: rgba(52, 211, 153, 0.35);
+    }
+
+    .risk-badge.risk-moderate {
+      color: var(--risk-moderate);
+      background: rgba(251, 191, 36, 0.12);
+      border-color: rgba(251, 191, 36, 0.35);
+    }
+
+    .risk-badge.risk-high {
+      color: var(--risk-high);
+      background: rgba(248, 113, 113, 0.12);
+      border-color: rgba(248, 113, 113, 0.35);
+    }
+
+    .advisory-priority {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-dim);
+      letter-spacing: 0.02em;
+    }
+
+    .advisory-status {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .advisory-actions-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+
+    .advisory-action-list {
+      list-style: none;
+      margin: 0 0 22px 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .advisory-action-list li {
+      position: relative;
+      padding-left: 26px;
+      font-size: 14px;
+      color: var(--text-dim);
+      line-height: 1.4;
+    }
+
+    .advisory-action-list li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 6px;
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      border: 1.5px solid var(--border-glow);
+      background: var(--accent-soft);
+    }
+
+    .advisory-action-list li::after {
+      content: "";
+      position: absolute;
+      left: 4px;
+      top: 9px;
+      width: 6px;
+      height: 3px;
+      border-left: 1.5px solid var(--accent);
+      border-bottom: 1.5px solid var(--accent);
+      transform: rotate(-45deg);
+    }
+
+    .advisory-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .advisory-buttons button { padding: 11px 22px; font-size: 13.5px; }
 
     /* ---- Results ---- */
     #results { display: none; }
@@ -1728,6 +1867,29 @@
         </div>
       </div>
 
+      <!-- Marine Conservation Advisory -->
+      <div class="panel card advisory-card" id="advisory-card" style="margin-bottom:20px;">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          Marine Conservation Advisory
+        </div>
+
+        <div class="advisory-header">
+          <div class="advisory-risk">
+            <span class="risk-badge" id="advisory-risk-badge">—</span>
+            <span class="advisory-priority" id="advisory-priority">—</span>
+          </div>
+          <div class="advisory-status" id="advisory-status">—</div>
+        </div>
+
+        <div class="advisory-actions-label">Recommended Actions</div>
+        <ul class="advisory-action-list" id="advisory-action-list"></ul>
+
+        <div class="advisory-buttons" id="advisory-buttons"></div>
+
+        <div class="success-banner" id="advisory-confirm"></div>
+      </div>
+
       <div class="results-row" style="grid-template-columns: 1fr;">
         <!-- EigenCAM -->
         <div class="panel card heatmap-card">
@@ -1881,6 +2043,7 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="/config.js"></script>
   <script>
     (function initBgVideo() {
       const bg = document.getElementById('bg-video');
@@ -2126,6 +2289,181 @@
       return CLASS_COLORS[key] || getVar('--accent');
     }
 
+    const ADVISORY_CONFIG = {
+      healthy: {
+        riskLevel: 'Low', riskClass: 'risk-low', priority: 'Low',
+        status: 'Healthy Coral Detected',
+        actions: [
+          'Continue routine monitoring',
+          'Schedule the next periodic survey',
+          'Maintain current conservation practices',
+          'Archive observation',
+        ],
+        buttons: [
+          { label: 'Save Monitoring Report', kind: 'primary', action: 'download', confirm: 'Monitoring report saved successfully.' },
+        ],
+      },
+      bleached: {
+        riskLevel: 'Moderate', riskClass: 'risk-moderate', priority: 'Medium',
+        status: 'Bleached Coral Detected',
+        actions: [
+          'Increase monitoring frequency',
+          'Schedule an underwater field inspection',
+          'Assess environmental conditions',
+          'Notify the marine research team',
+        ],
+        buttons: [
+          { label: 'Send Advisory', kind: 'primary', action: 'send', confirm: 'Advisory prepared successfully.' },
+          { label: 'Download Advisory Report', kind: 'ghost', action: 'download', confirm: 'Advisory report prepared successfully.' },
+        ],
+      },
+      dead: {
+        riskLevel: 'High', riskClass: 'risk-high', priority: 'High',
+        status: 'Dead Coral Detected',
+        actions: [
+          'Notify marine conservation authorities',
+          'Conduct an urgent reef assessment',
+          'Record GPS location and damage extent',
+          'Plan restoration measures',
+          'Increase monitoring of nearby coral colonies',
+        ],
+        buttons: [
+          { label: 'Send High-Priority Alert', kind: 'primary', action: 'send', confirm: 'High-priority alert prepared successfully.' },
+          { label: 'Download Incident Report', kind: 'ghost', action: 'download', confirm: 'Incident report prepared successfully.' },
+        ],
+      },
+    };
+
+    let advisoryContext = null;
+
+    function generateAdvisoryPdf(ctx) {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+      const margin = 48;
+      const pageW = doc.internal.pageSize.getWidth();
+      const pageH = doc.internal.pageSize.getHeight();
+      let y = 200;
+
+      const line = (text, size, bold, color) => {
+        doc.setFontSize(size);
+        doc.setFont('helvetica', bold ? 'bold' : 'normal');
+        const c = color || [30, 41, 59];
+        doc.setTextColor(c[0], c[1], c[2]);
+        const lines = doc.splitTextToSize(text, pageW - margin * 2);
+        lines.forEach(l => { doc.text(l, margin, y); y += size * 1.4; });
+      };
+
+      const riskRgb = {
+        'risk-low': [52, 211, 153],
+        'risk-moderate': [251, 191, 36],
+        'risk-high': [248, 113, 113],
+      }[ctx.cfg.riskClass] || [148, 163, 184];
+
+      doc.setFillColor(10, 18, 30);
+      doc.rect(0, 0, pageW, 170, 'F');
+      doc.setTextColor(34, 211, 238);
+      doc.setFontSize(20);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Marine Conservation Advisory', margin, 60);
+      doc.setFontSize(11);
+      doc.setTextColor(200, 210, 220);
+      doc.text(ctx.filename || 'Coral Health Analysis', margin, 84);
+      doc.setFontSize(10);
+      doc.text(`Generated: ${ctx.timestamp.toLocaleString()}`, margin, 102);
+
+      line(ctx.cfg.status, 16, true, riskRgb);
+      y += 4;
+      line(`Risk Level: ${ctx.cfg.riskLevel}`, 12, true, riskRgb);
+      line(`Priority: ${ctx.cfg.priority}`, 12, false);
+      line(`Coral Status: ${ctx.cls}`, 12, false);
+      line(`Confidence: ${ctx.confidence != null ? fmtPct(ctx.confidence) : 'N/A'}`, 12, false);
+      line(`Timestamp: ${ctx.timestamp.toLocaleString()}`, 12, false);
+      y += 10;
+
+      line('Recommended Actions', 13, true);
+      ctx.cfg.actions.forEach(a => line('• ' + a, 11, false));
+
+      y += 16;
+      doc.setDrawColor(210, 210, 210);
+      doc.line(margin, y, pageW - margin, y);
+      y += 20;
+      doc.setFontSize(9);
+      doc.setTextColor(120, 130, 140);
+      doc.text(
+        'Generated by the Coral Health Monitoring Platform. This advisory workflow is simulated for '
+        + 'demonstration purposes -- no external email, SMS, or notification service is integrated.',
+        margin, y, { maxWidth: pageW - margin * 2 }
+      );
+
+      doc.setFontSize(9);
+      doc.setTextColor(100, 116, 139);
+      doc.text('Coral Health Monitoring Platform · Marine AI Reef Observatory', margin, pageH - 28);
+
+      const safeCls = (ctx.cls || 'report').toLowerCase();
+      doc.save(`marine_advisory_${safeCls}_${Date.now()}.pdf`);
+    }
+
+    function renderAdvisory(cls, data) {
+      const cfg = ADVISORY_CONFIG[(cls || '').toLowerCase()];
+      const card = document.getElementById('advisory-card');
+      const confirmBanner = document.getElementById('advisory-confirm');
+      confirmBanner.classList.remove('show');
+      confirmBanner.textContent = '';
+
+      if (!cfg) {
+        card.style.display = 'none';
+        advisoryContext = null;
+        return;
+      }
+      card.style.display = '';
+
+      const confidence = data && typeof data.confidence === 'number' ? data.confidence : null;
+      advisoryContext = {
+        cls, cfg, confidence,
+        filename: selectedFile ? selectedFile.name : 'Coral Health Analysis',
+        timestamp: new Date(),
+      };
+
+      const badge = document.getElementById('advisory-risk-badge');
+      badge.textContent = `${cfg.riskLevel} Risk`;
+      badge.className = 'risk-badge ' + cfg.riskClass;
+
+      document.getElementById('advisory-priority').textContent = 'Priority: ' + cfg.priority;
+      document.getElementById('advisory-status').textContent = cfg.status;
+
+      document.getElementById('advisory-action-list').innerHTML =
+        cfg.actions.map(a => `<li>${escapeHtml(a)}</li>`).join('');
+
+      const buttonsWrap = document.getElementById('advisory-buttons');
+      buttonsWrap.innerHTML = '';
+      cfg.buttons.forEach(btn => {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.className = btn.kind === 'primary' ? 'primary' : 'ghost';
+        el.textContent = btn.label;
+        el.addEventListener('click', () => {
+          if (btn.action === 'download') {
+            const prevLabel = el.textContent;
+            el.disabled = true;
+            el.textContent = 'Preparing…';
+            try {
+              generateAdvisoryPdf(advisoryContext);
+              confirmBanner.textContent = btn.confirm;
+            } catch (e) {
+              confirmBanner.textContent = 'Could not generate the report. Please try again.';
+            } finally {
+              el.disabled = false;
+              el.textContent = prevLabel;
+            }
+          } else {
+            confirmBanner.textContent = btn.confirm;
+          }
+          confirmBanner.classList.add('show');
+        });
+        buttonsWrap.appendChild(el);
+      });
+    }
+
     function fmtPct(val) {
       if (val === null || val === undefined || Number.isNaN(val)) return '—';
       const n = val <= 1 ? val * 100 : val;
@@ -2172,7 +2510,7 @@
       const badge = document.getElementById('backend-badge');
       const badgeText = document.getElementById('backend-badge-text');
       try {
-        const res = await fetch('/health');
+        const res = await fetch((window.CORAL_API_BASE || '') + '/health');
         const data = await res.json();
         backendHealthy = res.ok && data.status === 'ok';
         modelsPresent = Boolean(data.models_present);
@@ -2777,6 +3115,7 @@
       hideError();
       hideWarning();
       document.getElementById('prediction-warning').classList.remove('show');
+      document.getElementById('advisory-confirm').classList.remove('show');
     });
 
     analyzeBtn.addEventListener('click', async () => {
@@ -2797,7 +3136,7 @@
       const t0 = performance.now();
 
       try {
-        const res = await fetch('/predict', { method: 'POST', body: form });
+        const res = await fetch((window.CORAL_API_BASE || '') + '/predict', { method: 'POST', body: form });
         lastInferenceMs = performance.now() - t0;
 
         if (!res.ok) {
@@ -2990,6 +3329,7 @@
       hideWarning();
 
       renderProbabilities(data.class_probabilities, cls);
+      renderAdvisory(cls, data);
       renderKPIs(data, inferenceSec);
       renderAnalytics(data, inferenceSec);
 

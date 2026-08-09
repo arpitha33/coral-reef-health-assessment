@@ -1,0 +1,49 @@
+# Render Blueprint — deploys the coral-health backend (Flask + ML pipeline)
+# and the static frontend as two separate services.
+#
+# Usage: Render dashboard -> New -> Blueprint -> select this repo/branch.
+# Render reads this file automatically from the repo root.
+#
+# After the first deploy, copy the backend service's URL into the
+# CORAL_API_BASE env var below (or set it in the Render dashboard) so the
+# frontend build picks it up, then trigger a redeploy of coral-frontend.
+
+services:
+  # ---- Backend: Flask API + ML pipeline (YOLOv8s, ByteTrack, Bi-LSTM, EigenCAM) ----
+  - type: web
+    name: coral-backend
+    runtime: python
+    plan: standard          # needs >= 2GB RAM for torch + YOLOv8s; do not use "free" or "starter"
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # Single worker, generous timeout: production inference on CPU can take
+    # ~15-110s per video depending on length (measured locally). Gunicorn's
+    # default 30s worker timeout would kill the process mid-request.
+    startCommand: gunicorn -w 1 --threads 2 --timeout 300 -b 0.0.0.0:$PORT app:app
+    healthCheckPath: /health
+    envVars:
+      - key: CORAL_ALLOWED_ORIGINS
+        value: "*"           # tighten to the coral-frontend URL below once known
+      - key: CORAL_MAX_UPLOAD_MB
+        value: "100"
+      - key: PYTHON_VERSION
+        value: "3.12.3"
+
+  # ---- Frontend: static landing/dashboard pages ----
+  - type: web
+    name: coral-frontend
+    runtime: static
+    rootDir: backend
+    staticPublishPath: static
+    buildCommand: >
+      echo "window.CORAL_API_BASE = \"$CORAL_API_BASE\";" > static/config.js
+    envVars:
+      - key: CORAL_API_BASE
+        value: ""             # set to the coral-backend service URL after first deploy
+    routes:
+      - type: rewrite
+        source: /
+        destination: /landing.html
+      - type: rewrite
+        source: /dashboard
+        destination: /dashboard.html

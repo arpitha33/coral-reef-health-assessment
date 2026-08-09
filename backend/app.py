@@ -11,6 +11,7 @@ from pathlib import Path
 
 import cv2
 from flask import Flask, jsonify, request, send_from_directory
+from flask_cors import CORS
 
 from pipeline import run_pipeline
 
@@ -21,6 +22,20 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
+
+# CORS is only relevant when the frontend is hosted on a different origin than
+# this API (e.g. a separately-deployed static site). Same-origin deployments
+# (python app.py serving both static/ and /predict) work fine without it.
+# CORAL_ALLOWED_ORIGINS: comma-separated origins, e.g.
+#   "https://coral-frontend.onrender.com,https://coral-reef.example.com"
+# Defaults to "*" (open) so local/dev setups work out of the box; set an
+# explicit origin list before going to production.
+_allowed_origins = os.environ.get("CORAL_ALLOWED_ORIGINS", "*").strip()
+_origins = [o.strip() for o in _allowed_origins.split(",")] if _allowed_origins != "*" else "*"
+CORS(app, resources={
+    r"/predict": {"origins": _origins},
+    r"/health": {"origins": _origins},
+})
 
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
 MAX_UPLOAD_BYTES = int(os.environ.get("CORAL_MAX_UPLOAD_MB", "100")) * 1024 * 1024

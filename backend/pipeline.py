@@ -20,7 +20,6 @@ import numpy as np
 import torch
 import torch.nn as nn
 from ultralytics import YOLO
-from pytorch_grad_cam import EigenCAM
 
 from inference_config import InferenceConfig
 
@@ -108,37 +107,32 @@ def _load_lstm():
     return model
 
 
-class YOLOWrapper(nn.Module):
-    def __init__(self, model):
-        super().__init__()
-        self.model = model
+def _get_eigencam(yolo_nn, crop_rgb):
+    """Localized EigenCAM overlay on the SAME coral crop used for classification.
 
-    def forward(self, x):
-        preds = self.model(x)
-        out = preds[0] if isinstance(preds, (list, tuple)) else preds
-        return out[:, 4:, :].sum(dim=-1)
-
-
-def _get_eigencam(eigen_cam, crop_rgb):
-    """Localized EigenCAM overlay on the detected coral crop only."""
+    Searches the same per-crop (target layer x normalization) space as the
+    offline demo/publication scripts (search_best_eigencam_for_crop) instead
+    of a single hardcoded target layer. A fixed layer (model[6]) doesn't
+    generalize across crops: on live-video track crops -- which can be very
+    large, near-full-frame boxes when a colony fills most of the shot -- its
+    top eigenvector often locks onto the high-contrast coral/rock or
+    coral/water border instead of the coral tissue itself (background lights
+    up red/yellow, tissue stays blue). Picking the layer per-crop by
+    localization_score keeps the strongest activation on the coral regardless
+    of crop geometry. Renders the complete blue->green->yellow->red spectrum
+    (no hard zeroing of weak activation) so the background reads as
+    predominantly blue while the strongest activation over the coral tissue
+    still stands out as yellow/red.
+    """
     import sys
 
     repo_root = Path(__file__).resolve().parents[1]
     if str(repo_root) not in sys.path:
         sys.path.insert(0, str(repo_root))
-    from src.explainability.eigencam_localized import normalize_cam, overlay_cam_on_image
+    from src.explainability.eigencam_localized import search_best_eigencam_for_crop
 
-    h, w = crop_rgb.shape[:2]
-    resized = cv2.resize(crop_rgb, (640, 640))
-    tensor = torch.from_numpy(resized.transpose(2, 0, 1)).float().unsqueeze(0) / 255.0
-    raw = eigen_cam(input_tensor=tensor)[0]
-    cam_640 = normalize_cam(raw, low_pct=8.0, high_pct=90.0, activation_pct=62.0)
-    cam_640 = cv2.GaussianBlur(cam_640, (5, 5), 0)
-    peak = cam_640.max()
-    if peak > 0:
-        cam_640 = cam_640 / peak
-    cam = cv2.resize(cam_640, (w, h), interpolation=cv2.INTER_LINEAR)
-    return overlay_cam_on_image(crop_rgb, cam, alpha=0.40)
+    best = search_best_eigencam_for_crop(yolo_nn, crop_rgb)
+    return best["overlay"]
 
 
 def _extract_frames(video_path, config: InferenceConfig, max_frames=MAX_FRAMES_DEFAULT):
@@ -319,6 +313,28 @@ def _track_quality_score(frames):
     return effective_len * mean_conf * majority_frac
 
 
+def _composite_track_score(frames, cls_confidence, w_cls=0.5, w_det=0.2, w_len=0.15, w_stab=0.15):
+    """Representative-track score that -- unlike _track_quality_score -- actually
+    weighs the LSTM's own classification confidence (the thing that ends up on
+    screen), alongside detection confidence, track length, and temporal
+    stability (class-majority agreement adjusted for confidence variance).
+
+    _track_quality_score picks the track with the cleanest *detections*, which
+    can pick a track the LSTM itself is less sure about over a longer, more
+    temporally-consistent track it's more confident in. This scores what we
+    actually care about.
+    """
+    n = len(frames)
+    confs = [f["conf"] for f in frames]
+    mean_conf = float(np.mean(confs))
+    cls_counts = Counter(f["class_id"] for f in frames)
+    majority_frac = max(cls_counts.values()) / n
+    length_score = min(n, SEQ_LEN) / SEQ_LEN
+    cv = (float(np.std(confs)) / mean_conf) if mean_conf > 0 else 1.0
+    stability = majority_frac / (1.0 + cv)
+    return w_cls * cls_confidence + w_det * mean_conf + w_len * length_score + w_stab * stability
+
+
 def _classify_track_last50(lstm_model, track_frames, use_smoothing: bool):
     """Baseline main-branch path: optional smooth, then last SEQ_LEN frames only."""
     frames = _smooth_track_frames(track_frames) if use_smoothing else track_frames
@@ -387,9 +403,15 @@ def _classify_track(lstm_model, track_frames, config: InferenceConfig):
     )
 
 
-def _select_representative_track(sequences, config: InferenceConfig):
+def _select_representative_track(sequences, config: InferenceConfig, track_results=None):
     if config.track_selection == "longest":
         return max(sequences.items(), key=lambda kv: len(kv[1]))
+    if config.track_selection == "composite" and track_results is not None:
+        conf_by_id = {t["coral_id"]: t["confidence"] for t in track_results}
+        return max(
+            sequences.items(),
+            key=lambda kv: _composite_track_score(kv[1], conf_by_id.get(kv[0], 0.0)),
+        )
     return max(sequences.items(), key=lambda kv: _track_quality_score(kv[1]))
 
 
@@ -474,11 +496,18 @@ def _track_detection_stats(track_frames):
 
 _yolo_model = None
 _lstm_model = None
-_eigen_cam = None
 
 
 def _get_models():
-    global _yolo_model, _lstm_model, _eigen_cam
+    """Returns (yolo_model, lstm_model, yolo_nn).
+
+    The third element used to be a single EigenCAM prebuilt on a hardcoded
+    target layer (model[6]) -- that layer doesn't localize well on every
+    crop (see _get_eigencam), so EigenCAM is now built per-layer at request
+    time via search_best_eigencam_for_crop. The raw underlying nn.Module is
+    returned instead so callers that need it for that search still can.
+    """
+    global _yolo_model, _lstm_model
     if not YOLO_WEIGHTS.is_file():
         raise FileNotFoundError(
             f"YOLO weights not found at {YOLO_WEIGHTS}. "
@@ -486,20 +515,16 @@ def _get_models():
         )
     if _yolo_model is None:
         _yolo_model = YOLO(YOLO_WEIGHTS)
-        yolo_nn = _yolo_model.model
-        yolo_nn.eval()
-        wrapped = YOLOWrapper(yolo_nn)
-        target_layers = [yolo_nn.model[7]]
-        _eigen_cam = EigenCAM(wrapped, target_layers)
+        _yolo_model.model.eval()
         logger.info("Loaded YOLO weights from %s", YOLO_WEIGHTS)
     if _lstm_model is None:
         _lstm_model = _load_lstm()
         logger.info("Loaded LSTM weights from %s", LSTM_WEIGHTS)
-    return _yolo_model, _lstm_model, _eigen_cam
+    return _yolo_model, _lstm_model, _yolo_model.model
 
 
 def run_pipeline_with_config(video_path, config: InferenceConfig, skip_eigencam: bool = False):
-    yolo_model, lstm_model, eigen_cam = _get_models()
+    yolo_model, lstm_model, yolo_nn = _get_models()
 
     frames = _extract_frames(video_path, config)
     sequences, best_crops = _track_frames(yolo_model, frames, config)
@@ -527,7 +552,7 @@ def run_pipeline_with_config(video_path, config: InferenceConfig, skip_eigencam:
             "attention": attn,
         })
 
-    rep_coral_id, rep_frames = _select_representative_track(sequences, config)
+    rep_coral_id, rep_frames = _select_representative_track(sequences, config, track_results=track_results)
     representative = next(t for t in track_results if t["coral_id"] == rep_coral_id)
 
     if config.multi_track_aggregation and len(track_results) > 1:
@@ -557,7 +582,7 @@ def run_pipeline_with_config(video_path, config: InferenceConfig, skip_eigencam:
     eigencam_b64 = None
     if crop_rgb is not None and not skip_eigencam:
         try:
-            overlay = _get_eigencam(eigen_cam, crop_rgb)
+            overlay = _get_eigencam(yolo_nn, crop_rgb)
             ok, buf = cv2.imencode(".png", cv2.cvtColor(overlay, cv2.COLOR_RGB2BGR))
             if ok:
                 eigencam_b64 = base64.b64encode(buf.tobytes()).decode("ascii")
